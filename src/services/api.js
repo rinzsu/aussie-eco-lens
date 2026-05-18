@@ -1,0 +1,249 @@
+/**
+ * api.js — Central API service layer
+ *
+ * ╔══════════════════════════════════════════════════════════════╗
+ * ║  TEAM INTEGRATION GUIDE                                      ║
+ * ║  • authService  → Talent (AWS Cognito)                       ║
+ * ║  • uploadService → Talent (S3) + Ufa (trigger endpoints)     ║
+ * ║  • queryService  → Ufa (BE REST API) + Jaslin (GCP)          ║
+ * ║  • tagService    → Ufa (BE REST API)                         ║
+ * ║  • notifyService → Talent (AWS SNS) / Jaslin (GCP equivalent)║
+ * ╚══════════════════════════════════════════════════════════════╝
+ *
+ * Each function returns { success: bool, data?, error?: string }
+ * Replace the simulated bodies with real fetch/axios calls.
+ *
+ * Base URL — set once via environment variable:
+ *   VITE_API_BASE_URL=https://your-api-gateway-url
+ *   VITE_GCP_API_URL=https://your-gcp-cloud-run-url
+ */
+
+const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
+const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
+
+/**
+ * Get a mock token for API calls.
+ * TODO: replace with real Cognito token once integrated.
+ */
+async function getToken() {
+  const session = localStorage.getItem('mock_session');
+  return session ? 'mock-token-' + JSON.parse(session).email : null;
+}
+
+async function authHeaders() {
+  const t = await getToken();
+  return t ? { Authorization: `Bearer ${t}` } : {};
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// AUTH SERVICE  — MOCK (no Cognito)
+// TODO: swap back to Cognito implementation once client secret issue is resolved.
+// Registered users are stored in localStorage under 'mock_users'.
+// Current session is stored under 'mock_session'.
+// ─────────────────────────────────────────────────────────────────────────────
+function getMockUsers() {
+  try { return JSON.parse(localStorage.getItem('mock_users') ?? '{}'); } catch { return {}; }
+}
+function saveMockUsers(users) {
+  localStorage.setItem('mock_users', JSON.stringify(users));
+}
+
+export const authService = {
+
+  /** Sign in — checks against locally registered mock users. */
+  async signIn(email, password) {
+    await delay(600);
+    const users = getMockUsers();
+    const user  = users[email.toLowerCase()];
+    if (!user)                    return { success: false, error: 'No account found with that email.' };
+    if (user.password !== password) return { success: false, error: 'Incorrect email or password.' };
+    localStorage.setItem('mock_session', JSON.stringify({
+      email: user.email, firstName: user.firstName, lastName: user.lastName,
+    }));
+    return { success: true, user: { email: user.email, firstName: user.firstName, lastName: user.lastName } };
+  },
+
+  /** Sign up — saves user to localStorage mock store. */
+  async signUp({ email, password, firstName, lastName }) {
+    await delay(600);
+    const users = getMockUsers();
+    if (users[email.toLowerCase()]) {
+      return { success: false, error: 'An account with that email already exists.' };
+    }
+    users[email.toLowerCase()] = { email, password, firstName, lastName };
+    saveMockUsers(users);
+    return { success: true, needsVerification: false };
+  },
+
+  /** Sign out — clears the mock session. */
+  async signOut() {
+    localStorage.removeItem('mock_session');
+    return { success: true };
+  },
+
+  /** No-op for mock — verification not required. */
+  async resendVerification(_email) {
+    await delay(400);
+    return { success: true };
+  },
+
+  /** Restore session from localStorage on page load. */
+  async getSession() {
+    try {
+      const raw = localStorage.getItem('mock_session');
+      if (!raw) return { success: false, user: null };
+      const user = JSON.parse(raw);
+      return { success: true, user };
+    } catch {
+      return { success: false, user: null };
+    }
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// UPLOAD SERVICE  (Talent — S3 + Ufa — Lambda trigger)
+// ─────────────────────────────────────────────────────────────────────────────
+export const uploadService = {
+  /**
+   * Upload a media file to S3.
+   * Steps (backend):
+   *   1. Generate file checksum for deduplication
+   *   2. Request a pre-signed S3 URL from API Gateway
+   *   3. PUT the file directly to S3
+   *   4. Lambda trigger fires: thumbnail generation + ML tagging
+   *
+   * @param {File} file
+   * @param {function} onProgress  called with (percent: number)
+   */
+  async uploadFile(file, checksum, onProgress) {
+    // ── SIMULATED ──────────────────────────────────────────
+    for (let p = 0; p <= 100; p += 20) {
+      await delay(300);
+      onProgress?.(p);
+    }
+    // The checksum is sent to the API; if it returns 409 the response includes existingUrl
+    // TODO (Talent): send checksum in upload request header or body
+    // Example 409 response shape: { success: false, duplicate: true, existingUrl: 'https://...' }
+    const isDuplicate = false;
+    if (isDuplicate) return { success: false, duplicate: true, existingUrl: null };
+    return {
+      success: true,
+      data: {
+        fileUrl: `https://s3.amazonaws.com/ecolens-bucket/${file.name}`,
+        thumbnailUrl: `https://s3.amazonaws.com/ecolens-bucket/thumbnails/${file.name}`,
+        tags: ['koala', 'eucalyptus'],
+        fileType: file.type,
+      },
+    };
+    // ── REPLACE WITH: ──────────────────────────────────────
+    // 1. checksum is already computed client-side and passed in as parameter
+    // 2. const { presignedUrl } = await fetch(`${API_BASE}/upload/presign`, {
+    //      method: 'POST',
+    //      headers: { 'Content-Type': 'application/json', ...authHeaders() },
+    //      body: JSON.stringify({ filename: file.name, contentType: file.type, checksum }),
+    //    }).then(r => r.json());
+    // 3. await fetch(presignedUrl, { method: 'PUT', body: file });
+    // 4. Poll or subscribe to completion event, return tags & URLs
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// QUERY SERVICE  (Ufa — BE API + Jaslin — GCP endpoint)
+// ─────────────────────────────────────────────────────────────────────────────
+export const queryService = {
+  /**
+   * Search by tag counts: { "koala": 3, "wombat": 2 }
+   * Returns thumbnail URLs for images, full URLs for videos.
+   * Backend: logical AND between all requested tags.
+   */
+  async searchByTags(tagCounts) {
+    await delay(1000);
+    // TODO (Ufa): POST /query/tags  body: { tags: tagCounts }
+    return {
+      success: true,
+      data: [
+        { type: 'image', name: 'obs_koala_blue_mountains.jpg', thumbnailUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDL3D4fHdwaX_qJLSvM9h1JryQMVNXBYyNKp7ML8uGdKwsmu1oDVzguIG1A2M5LgSJSCCn-PcFpV4vezy8hwGHMQ-7FuNl4RDKqMfWH8i9eEpvLEoVATgT2Itm0FmuQxjgToOEUz4nLNc5cjLE2U2qorT1r2-UD7V_9R_3cUbjQevEFE925CUJWEz93ewzr3D-Ho61TzjlJAon8yHEUIXFZq5XOzckoL2lXBzjTGFI8tMXNuA81X883jbsvXpT8qBBjzjmBm9EEINM', fileUrl: 'https://...', tags: { koala: 4 } },
+      ],
+    };
+  },
+
+  /**
+   * Search by species name (no count): { "dingo" }
+   * Returns all files containing at least one of that species.
+   */
+  async searchBySpecies(species) {
+    await delay(1000);
+    // TODO (Ufa): GET /query/species?name={species}
+    return { success: true, data: [] };
+  },
+
+  /**
+   * Lookup the full-size image from a thumbnail URL.
+   */
+  async searchByThumbnailUrl(thumbnailUrl) {
+    await delay(600);
+    // TODO (Ufa): GET /query/thumbnail?url={thumbnailUrl}
+    return { success: true, data: { fileUrl: thumbnailUrl.replace('/thumbnails/', '/') } };
+  },
+
+  /**
+   * Upload a file for query-only identification (NOT stored in DB).
+   * Discovers tags in the file, then finds matching DB records.
+   */
+  async searchByFile(file) {
+    await delay(1500);
+    // TODO (Ufa + Jaslin): POST /query/file  multipart, ephemeral
+    return { success: true, data: [] };
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// TAG SERVICE  (Ufa — BE REST API)
+// ─────────────────────────────────────────────────────────────────────────────
+export const tagService = {
+  /**
+   * Bulk add or remove tags from a list of file URLs.
+   * @param {string[]} urls
+   * @param {string[]} tags
+   * @param {1|0} operation  1 = add, 0 = remove
+   */
+  async bulkUpdateTags(urls, tags, operation) {
+    await delay(800);
+    // TODO (Ufa): POST /tags  body: { urls, tags, operation }
+    return { success: true, data: { updated: urls.length } };
+  },
+
+  /**
+   * Delete files (and thumbnails) plus their DB records.
+   * @param {string[]} urls
+   */
+  async deleteFiles(urls) {
+    await delay(900);
+    // TODO (Ufa): DELETE /files  body: { urls }
+    return { success: true, data: { deleted: urls.length } };
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// NOTIFICATION SERVICE  (Talent — AWS SNS / Jaslin — GCP equivalent)
+// ─────────────────────────────────────────────────────────────────────────────
+export const notifyService = {
+  async subscribe(email, species) {
+    await delay(700);
+    // TODO (Talent/Jaslin): POST /notifications/subscribe  body: { email, species }
+    return { success: true };
+  },
+
+  async unsubscribe(email, species) {
+    await delay(700);
+    // TODO (Talent/Jaslin): DELETE /notifications/subscribe  body: { email, species }
+    return { success: true };
+  },
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Helpers
+// ─────────────────────────────────────────────────────────────────────────────
+function delay(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
