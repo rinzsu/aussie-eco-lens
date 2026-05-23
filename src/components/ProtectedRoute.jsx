@@ -2,7 +2,7 @@
  * ProtectedRoute.jsx
  *
  * Wraps any route that requires authentication.
- * If the user is not signed in, redirects to /signup (as per assignment spec).
+ * If the user is not signed in, redirects to /sign-up (as per assignment spec).
  * Shows a loading screen while the initial session check is running.
  */
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
@@ -37,7 +37,7 @@ export default function ProtectedRoute() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/signup" state={{ from: location }} replace />;
+    return <Navigate to="/sign-up" state={{ from: location }} replace />;
   }
 
   return <Outlet />;

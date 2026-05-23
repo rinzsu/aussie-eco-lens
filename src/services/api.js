@@ -50,9 +50,9 @@ export const authService = {
 
   async signUp({ email, firstName, lastName }) {
     // Backend Lambda calls adminCreateUser — Cognito emails the temporary password.
-    // TODO: implement POST /signup Lambda (adminCreateUser with email, given_name, family_name)
+    // TODO: implement POST /sign-up Lambda (adminCreateUser with email, given_name, family_name)
     try {
-      const res = await fetch(`${API_BASE}/signup`, {
+      const res = await fetch(`${API_BASE}/sign-up`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, given_name: firstName, family_name: lastName }),

@@ -17,7 +17,7 @@ export default function App() {
         <ToastProvider>
           <Routes>
             <Route path="/login" element={<LoginPage />} />
-            <Route path="/signup" element={<SignUpPage />} />
+            <Route path="/sign-up" element={<SignUpPage />} />
             <Route element={<ProtectedRoute />}>
               <Route path="/" element={<SearchPage />} />
               <Route path="/upload" element={<UploadPage />} />
