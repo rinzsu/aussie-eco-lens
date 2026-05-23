@@ -3,8 +3,8 @@ import { Amplify } from 'aws-amplify';
 Amplify.configure({
   Auth: {
     Cognito: {
-      userPoolId:       'us-east-1_URd79I4Qf',
-      userPoolClientId: '5vl0tf3i34fvom73psil9f8una',
+      userPoolId:       'ap-southeast-2_s93XnTgLw',
+      userPoolClientId: '76aks8uho2fcejc6a3p3k7iusf',
       loginWith: {
         email: true,
       },

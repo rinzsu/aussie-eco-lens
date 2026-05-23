@@ -32,8 +32,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   // ── Sign Up ─────────────────────────────────────────────────────────────────
-  const signUp = useCallback(async ({ email, firstName, lastName }) => {
-    return authService.signUp({ email, firstName, lastName });
+  const signUp = useCallback(async ({ email, password, firstName, lastName }) => {
+    return authService.signUp({ email, password, firstName, lastName });
   }, []);
 
   // ── Sign Out ────────────────────────────────────────────────────────────────

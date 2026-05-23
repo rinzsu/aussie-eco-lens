@@ -4,21 +4,39 @@ import Footer from '../components/Footer';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 
+const strengthLabels = ['Too Weak', 'Weak', 'Fair', 'Good', 'Strong'];
+const strengthColors = ['#d2c4bc', '#ba1a1a', '#755a34', '#dec1af', '#26170c'];
+
 export default function SignUpPage() {
   const navigate                   = useNavigate();
   const { signUp, confirmSignUp, resendVerification } = useAuth();
   const { toast }                  = useToast();
 
-  const [firstName,  setFirstName]  = useState('');
-  const [lastName,   setLastName]   = useState('');
-  const [email,      setEmail]      = useState('');
-  const [loading,    setLoading]    = useState(false);
-  const [fieldError, setFieldError] = useState({});
+  const [firstName,    setFirstName]    = useState('');
+  const [lastName,     setLastName]     = useState('');
+  const [email,        setEmail]        = useState('');
+  const [password,     setPassword]     = useState('');
+  const [showPass,     setShowPass]     = useState(false);
+  const [passStrength, setPassStrength] = useState(0);
+  const [loading,      setLoading]      = useState(false);
+  const [fieldError,   setFieldError]   = useState({});
 
   const [verifyStep,   setVerifyStep]   = useState(false);
   const [verifyCode,   setVerifyCode]   = useState('');
   const [verifyError,  setVerifyError]  = useState('');
   const [resending,    setResending]    = useState(false);
+
+  const handlePassChange = (e) => {
+    const val = e.target.value;
+    setPassword(val);
+    clearErr('password');
+    let s = 0;
+    if (val.length >= 8)             s++;
+    if (val.match(/[A-Z]/))          s++;
+    if (val.match(/[0-9]/))          s++;
+    if (val.match(/[^A-Za-z0-9]/))  s++;
+    setPassStrength(s);
+  };
 
   function validate() {
     const errs = {};
@@ -28,6 +46,12 @@ export default function SignUpPage() {
       errs.email = 'Email is required.';
     else if (!/\S+@\S+\.\S+/.test(email))
       errs.email = 'Enter a valid email address.';
+    if (!password)
+      errs.password = 'Password is required.';
+    else if (password.length < 8)
+      errs.password = 'Password must be at least 8 characters.';
+    else if (passStrength < 2)
+      errs.password = 'Password is too weak. Add uppercase letters, numbers, or symbols.';
     setFieldError(errs);
     return Object.keys(errs).length === 0;
   }
@@ -38,7 +62,7 @@ export default function SignUpPage() {
 
     setLoading(true);
     const tid = toast.loading('Creating your account…');
-    const result = await signUp({ email, firstName, lastName });
+    const result = await signUp({ email, password, firstName, lastName });
     setLoading(false);
 
     if (result.success) {
@@ -214,6 +238,39 @@ export default function SignUpPage() {
                   onBlur={e => { if (!fieldError.email) e.target.style.borderBottomColor = '#d2c4bc'; }}
                 />
                 {fieldError.email && <span style={{ fontSize: 12, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.email}</span>}
+              </div>
+
+              {/* Password */}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Password <span style={{ color: '#ba1a1a' }}>*</span></label>
+                  <div style={{ position: 'relative' }}>
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      placeholder="••••••••"
+                      value={password}
+                      onChange={handlePassChange}
+                      style={{ ...inputBase(fieldError.password), padding: '12px 40px 12px 4px' }}
+                      onFocus={e => { if (!fieldError.password) e.target.style.borderBottomColor = '#26170c'; }}
+                      onBlur={e => { if (!fieldError.password) e.target.style.borderBottomColor = '#d2c4bc'; }}
+                    />
+                    <button type="button" onClick={() => setShowPass(!showPass)}
+                      style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#81756e', padding: 0 }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 20 }}>{showPass ? 'visibility_off' : 'visibility'}</span>
+                    </button>
+                  </div>
+                  {fieldError.password && <span style={{ fontSize: 11, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.password}</span>}
+                </div>
+                {password && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      {[1,2,3,4].map(i => (
+                        <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i <= passStrength ? strengthColors[passStrength] : '#e4e2de', transition: 'background-color 0.2s' }} />
+                      ))}
+                    </div>
+                    <span style={{ fontSize: 11, color: strengthColors[passStrength], fontWeight: 500 }}>{strengthLabels[passStrength]}</span>
+                  </div>
+                )}
               </div>
 
               <button type="submit" disabled={loading}

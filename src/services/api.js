@@ -69,12 +69,14 @@ export const authService = {
     }
   },
 
-  async signUp({ email, firstName, lastName }) {
+  async signUp({ email, password, firstName, lastName }) {
     try {
-      const tempPassword = 'Tmp!' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      // User pool uses email as alias — username must not be in email format.
+      // We generate a unique username from the email; users still sign in with their email.
+      const username = email.replace('@', '_at_').replace(/\./g, '_').toLowerCase();
       const result = await cognitoSignUp({
-        username: email,
-        password: tempPassword,
+        username,
+        password,
         options: { userAttributes: { email, given_name: firstName, family_name: lastName } },
       });
       return {
@@ -82,7 +84,12 @@ export const authService = {
         needsVerification: result.nextStep?.signUpStep === 'CONFIRM_SIGN_UP',
       };
     } catch (err) {
-      return { success: false, error: err.message ?? 'Sign up failed.' };
+      const msg = err.message ?? 'Sign up failed.';
+      if (msg.includes('already exists') || msg.includes('UsernameExistsException'))
+        return { success: false, error: 'An account with that email already exists.' };
+      if (msg.includes('InvalidPasswordException'))
+        return { success: false, error: 'Password must be at least 8 characters with uppercase, number, and symbol.' };
+      return { success: false, error: msg };
     }
   },
 
