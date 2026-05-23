@@ -1,22 +1,12 @@
-/**
- * AuthContext.jsx
- *
- * Manages authentication state using AWS Amplify + Cognito.
- * Tokens are stored and refreshed automatically by Amplify.
- * All API calls go through src/services/api.js (authService).
- */
 import { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { authService } from '../services/api';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
-  const [user, setUser]       = useState(null);   // { email, firstName, lastName }
-  const [loading, setLoading] = useState(true);   // true while checking existing session
+  const [user, setUser]       = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  // ── Restore session via Amplify on page load ────────────────────────────────
-  // Amplify stores tokens in localStorage automatically.
-  // We just ask "is anyone signed in?" and fetch their profile.
   useEffect(() => {
     authService.getSession().then(result => {
       if (result.success && result.user) setUser(result.user);
@@ -24,30 +14,25 @@ export function AuthProvider({ children }) {
     });
   }, []);
 
-  // ── Sign In ─────────────────────────────────────────────────────────────────
   const signIn = useCallback(async (email, password) => {
     const result = await authService.signIn(email, password);
     if (result.success) setUser(result.user);
     return result;
   }, []);
 
-  // ── Sign Up ─────────────────────────────────────────────────────────────────
-  const signUp = useCallback(async ({ email, password, firstName, lastName }) => {
-    return authService.signUp({ email, password, firstName, lastName });
+  const signUp = useCallback(async ({ email, firstName, lastName }) => {
+    return authService.signUp({ email, firstName, lastName });
   }, []);
 
-  // ── Sign Out ────────────────────────────────────────────────────────────────
+  const completeNewPassword = useCallback(async (newPassword) => {
+    const result = await authService.completeNewPassword(newPassword);
+    if (result.success) setUser(result.user);
+    return result;
+  }, []);
+
   const signOut = useCallback(async () => {
     await authService.signOut();
     setUser(null);
-  }, []);
-
-  const confirmSignUp = useCallback(async (email, code) => {
-    return authService.confirmSignUp(email, code);
-  }, []);
-
-  const resendVerification = useCallback(async (email) => {
-    return authService.resendVerification(email);
   }, []);
 
   return (
@@ -57,9 +42,8 @@ export function AuthProvider({ children }) {
       isAuthenticated: !!user,
       signIn,
       signUp,
-      confirmSignUp,
+      completeNewPassword,
       signOut,
-      resendVerification,
     }}>
       {children}
     </AuthContext.Provider>
