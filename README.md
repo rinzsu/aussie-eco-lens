@@ -32,6 +32,7 @@ npm install
 
 # 2. Set up environment variables (see below)
 cp .env.example .env
+# then fill in your values in .env
 
 # 3. Start development server
 npm run dev
@@ -43,17 +44,21 @@ App runs at **http://localhost:5173**
 
 ## Environment Variables
 
-Create a `.env` file in the root of this folder with the following values:
+Create a `.env` file in the root of this folder (copy from `.env.example`):
 
 ```env
-# AWS API Gateway base URL (from Ufa)
+# AWS Cognito (ap-southeast-2) — from Talent
+VITE_COGNITO_USER_POOL_ID=ap-southeast-2_XXXXXXXXX
+VITE_COGNITO_CLIENT_ID=XXXXXXXXXXXXXXXXXXXXXXXXXX
+
+# AWS API Gateway base URL — from Ufa
 VITE_API_BASE_URL=https://your-api-gateway-url
 
-# GCP Cloud Run base URL (from Jaslin)
+# GCP Cloud Run base URL — from Jaslin
 VITE_GCP_API_URL=https://your-gcp-cloud-run-url
 ```
 
-Cognito credentials are configured separately in `src/amplifyConfig.js` (see Authentication section below).
+> `.env` is gitignored — never commit real credentials. Use `.env.example` as the template.
 
 ---
 
@@ -71,7 +76,7 @@ npm run lint       # Run ESLint
 
 ```
 src/
-├── amplifyConfig.js          # AWS Cognito / Amplify configuration
+├── amplifyConfig.js          # AWS Cognito / Amplify configuration (reads from .env)
 │
 ├── context/
 │   └── AuthContext.jsx       # Global auth state (sign in, sign up, sign out, session)
@@ -119,39 +124,66 @@ All protected routes redirect unauthenticated users to `/signup`.
 
 ## Authentication (AWS Cognito)
 
-Authentication is handled by AWS Cognito via AWS Amplify.
+Authentication is handled by AWS Cognito (ap-southeast-2) via AWS Amplify v6. Cognito is **live** — no mock auth.
 
 ### Setup
 
-Open `src/amplifyConfig.js` and fill in the Cognito credentials:
+1. Copy `.env.example` to `.env`
+2. Fill in `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID` with values from the AWS Cognito console
 
-```js
-Amplify.configure({
-  Auth: {
-    Cognito: {
-      userPoolId:       'us-east-1_XXXXXXXXX',   // from Talent
-      userPoolClientId: 'XXXXXXXXXXXXXXXXXX',     // from Talent (no client secret!)
-      loginWith: { email: true },
-    },
-  },
-});
-```
-
-Then uncomment the import in `src/main.jsx`:
-
-```js
-import './amplifyConfig.js'   // uncomment this line
-```
+`src/amplifyConfig.js` reads these values automatically — no code changes needed.
 
 ### Important — App Client must NOT have a client secret
 
 When creating the Cognito app client, select **Single Page Application (SPA)** and make sure **"Generate client secret" is NOT ticked**. Browser-based apps cannot use client secrets.
 
-### Current Auth State
+### Connecting API Gateway to Cognito
 
-> The app is currently running with **mock authentication** (no Cognito) while the AWS infrastructure is being set up. Mock users are stored in browser localStorage.
->
-> To switch to real Cognito: update `amplifyConfig.js` with real credentials, uncomment the import in `main.jsx`, and restore the real Cognito `authService` in `src/services/api.js`.
+API Gateway uses Cognito as a JWT authoriser. Every protected request from the frontend automatically includes:
+
+```
+Authorization: Bearer <cognito-access-token>
+```
+
+This is handled by the `authHeaders()` helper in `src/services/api.js`.
+
+**Steps to wire up a new API Gateway endpoint:**
+
+1. In API Gateway, create (or confirm) a **JWT Authorizer** using your Cognito User Pool:
+   - Issuer: `https://cognito-idp.ap-southeast-2.amazonaws.com/<your-user-pool-id>`
+   - Audience: your App Client ID
+2. Attach the authorizer to each route that should be protected
+3. Set `VITE_API_BASE_URL` in `.env` to your API Gateway invoke URL (e.g. `https://abc123.execute-api.ap-southeast-2.amazonaws.com/prod`)
+4. In `src/services/api.js`, replace the `delay()` simulations with real `fetch` calls using `await authHeaders()`
+
+---
+
+## Architecture
+
+```
+Browser (React SPA)
+  │
+  ├── sign-up / login ──► AWS Cognito (ap-southeast-2)
+  │                          JWT issuer / user pool
+  │
+  └── JWT + request ──────► API Gateway (REST · Cognito JWT authoriser)
+                                │
+                     ┌──────────┼──────────────┐
+                     ▼          ▼               ▼
+              Upload handler  Query Lambda   Tag mgmt Lambda
+              (checksum·S3)  (search·delete) (bulk add/remove)
+                     │
+                ┌────┴────┐
+                ▼         ▼
+           Amazon S3   DynamoDB        Amazon SNS
+           (files·     (URLs·tags·     (tag topics·
+           thumbnails) checksums)      email alerts)
+                              │
+                    Cognito JWT forwarded
+                              ▼
+                     GCP (australia-southeast1)
+                     Cloud Run · Cloud Functions · Pub/Sub
+```
 
 ---
 
@@ -161,15 +193,15 @@ All API calls are centralised in **`src/services/api.js`**. Each service has cle
 
 ### How to integrate
 
-1. Set your API base URL in the `.env` file
+1. Set your API base URL in `.env`
 2. Find the relevant service in `api.js`
-3. Replace the `delay()` simulation with a real `fetch` call
+3. Replace the `delay()` simulation with a real `fetch` call using `await authHeaders()`
 
 ### Services and who owns them
 
 | Service | File location | Owner |
 |---|---|---|
-| `authService` | `api.js` | Talent (AWS Cognito) |
+| `authService` | `api.js` | Talent (AWS Cognito) ✅ Live |
 | `uploadService` | `api.js` | Talent (S3) + Ufa (Lambda trigger) |
 | `queryService` | `api.js` | Ufa (API Gateway) + Jaslin (GCP) |
 | `tagService` | `api.js` | Ufa (API Gateway) |
@@ -192,7 +224,7 @@ Every protected API request needs the Cognito JWT attached as a header. This is 
 Authorization: Bearer <cognito-access-token>
 ```
 
-Your Lambda / Cloud Run endpoint needs to validate this token.
+Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, attach a Cognito JWT Authorizer — it validates the token automatically before invoking your Lambda.
 
 ---
 
@@ -200,8 +232,8 @@ Your Lambda / Cloud Run endpoint needs to validate this token.
 
 | Feature | Status | Notes |
 |---|---|---|
-| Sign up (email, first name, last name, password) | ✅ Done | Cognito wiring pending |
-| Login | ✅ Done | Cognito wiring pending |
+| Sign up (email, first name, last name, password) | ✅ Done | Cognito live |
+| Login | ✅ Done | Cognito live |
 | Session persistence on page refresh | ✅ Done | |
 | Sign out | ✅ Done | |
 | Protected routes | ✅ Done | Redirects to /signup |
