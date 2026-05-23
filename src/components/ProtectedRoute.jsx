@@ -5,10 +5,10 @@
  * If the user is not signed in, redirects to /signup (as per assignment spec).
  * Shows a loading screen while the initial session check is running.
  */
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-export default function ProtectedRoute({ children }) {
+export default function ProtectedRoute() {
   const { isAuthenticated, loading } = useAuth();
   const location = useLocation();
 
@@ -37,10 +37,8 @@ export default function ProtectedRoute({ children }) {
   }
 
   if (!isAuthenticated) {
-    // Redirect unauthenticated users to sign-up (assignment spec requirement)
-    // The sign-up page has a "Already have an account? Login" link for existing users
     return <Navigate to="/signup" state={{ from: location }} replace />;
   }
 
-  return children;
+  return <Outlet />;
 }

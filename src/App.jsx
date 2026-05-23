@@ -18,11 +18,13 @@ export default function App() {
           <Routes>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/signup" element={<SignUpPage />} />
-            <Route path="/" element={<ProtectedRoute><SearchPage /></ProtectedRoute>} />
-            <Route path="/upload" element={<ProtectedRoute><UploadPage /></ProtectedRoute>} />
-            <Route path="/results" element={<ProtectedRoute><ResultsPage /></ProtectedRoute>} />
-            <Route path="/manage-tags" element={<ProtectedRoute><ManageTagsPage /></ProtectedRoute>} />
-            <Route path="/notifications" element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>} />
+            <Route element={<ProtectedRoute />}>
+              <Route path="/" element={<SearchPage />} />
+              <Route path="/upload" element={<UploadPage />} />
+              <Route path="/results" element={<ResultsPage />} />
+              <Route path="/manage-tags" element={<ManageTagsPage />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
+            </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </ToastProvider>
