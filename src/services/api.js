@@ -18,16 +18,26 @@
  *   VITE_GCP_API_URL=https://your-gcp-cloud-run-url
  */
 
+import {
+  signIn as cognitoSignIn,
+  signUp as cognitoSignUp,
+  signOut as cognitoSignOut,
+  confirmSignUp as cognitoConfirmSignUp,
+  resendSignUpCode,
+  fetchAuthSession,
+  fetchUserAttributes,
+} from 'aws-amplify/auth';
+
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
 
-/**
- * Get a mock token for API calls.
- * TODO: replace with real Cognito token once integrated.
- */
 async function getToken() {
-  const session = localStorage.getItem('mock_session');
-  return session ? 'mock-token-' + JSON.parse(session).email : null;
+  try {
+    const session = await fetchAuthSession();
+    return session.tokens?.accessToken?.toString() ?? null;
+  } catch {
+    return null;
+  }
 }
 
 async function authHeaders() {
@@ -36,64 +46,82 @@ async function authHeaders() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// AUTH SERVICE  — MOCK (no Cognito)
-// TODO: swap back to Cognito implementation once client secret issue is resolved.
-// Registered users are stored in localStorage under 'mock_users'.
-// Current session is stored under 'mock_session'.
+// AUTH SERVICE  — AWS Cognito via Amplify v6
 // ─────────────────────────────────────────────────────────────────────────────
-function getMockUsers() {
-  try { return JSON.parse(localStorage.getItem('mock_users') ?? '{}'); } catch { return {}; }
-}
-function saveMockUsers(users) {
-  localStorage.setItem('mock_users', JSON.stringify(users));
-}
-
 export const authService = {
 
-  /** Sign in — checks against locally registered mock users. */
   async signIn(email, password) {
-    await delay(600);
-    const users = getMockUsers();
-    const user  = users[email.toLowerCase()];
-    if (!user)                    return { success: false, error: 'No account found with that email.' };
-    if (user.password !== password) return { success: false, error: 'Incorrect email or password.' };
-    localStorage.setItem('mock_session', JSON.stringify({
-      email: user.email, firstName: user.firstName, lastName: user.lastName,
-    }));
-    return { success: true, user: { email: user.email, firstName: user.firstName, lastName: user.lastName } };
-  },
-
-  /** Sign up — saves user to localStorage mock store. */
-  async signUp({ email, password, firstName, lastName }) {
-    await delay(600);
-    const users = getMockUsers();
-    if (users[email.toLowerCase()]) {
-      return { success: false, error: 'An account with that email already exists.' };
+    try {
+      const result = await cognitoSignIn({ username: email, password });
+      if (result.nextStep?.signInStep === 'CONFIRM_SIGN_UP') {
+        return { success: false, error: 'Please verify your email before signing in.' };
+      }
+      if (!result.isSignedIn) {
+        return { success: false, error: 'Sign in incomplete. Please try again.' };
+      }
+      const attrs = await fetchUserAttributes();
+      return {
+        success: true,
+        user: { email: attrs.email, firstName: attrs.given_name ?? '', lastName: attrs.family_name ?? '' },
+      };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Login failed.' };
     }
-    users[email.toLowerCase()] = { email, password, firstName, lastName };
-    saveMockUsers(users);
-    return { success: true, needsVerification: false };
   },
 
-  /** Sign out — clears the mock session. */
+  async signUp({ email, firstName, lastName }) {
+    try {
+      const tempPassword = 'Tmp!' + crypto.randomUUID().replace(/-/g, '').slice(0, 16);
+      const result = await cognitoSignUp({
+        username: email,
+        password: tempPassword,
+        options: { userAttributes: { email, given_name: firstName, family_name: lastName } },
+      });
+      return {
+        success: true,
+        needsVerification: result.nextStep?.signUpStep === 'CONFIRM_SIGN_UP',
+      };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Sign up failed.' };
+    }
+  },
+
+  async confirmSignUp(email, code) {
+    try {
+      await cognitoConfirmSignUp({ username: email, confirmationCode: code });
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Verification failed.' };
+    }
+  },
+
   async signOut() {
-    localStorage.removeItem('mock_session');
-    return { success: true };
+    try {
+      await cognitoSignOut();
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message };
+    }
   },
 
-  /** No-op for mock — verification not required. */
-  async resendVerification(_email) {
-    await delay(400);
-    return { success: true };
+  async resendVerification(email) {
+    try {
+      await resendSignUpCode({ username: email });
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Could not resend code.' };
+    }
   },
 
-  /** Restore session from localStorage on page load. */
   async getSession() {
     try {
-      const raw = localStorage.getItem('mock_session');
-      if (!raw) return { success: false, user: null };
-      const user = JSON.parse(raw);
-      return { success: true, user };
+      const session = await fetchAuthSession();
+      if (!session.tokens) return { success: false, user: null };
+      const attrs = await fetchUserAttributes();
+      return {
+        success: true,
+        user: { email: attrs.email, firstName: attrs.given_name ?? '', lastName: attrs.family_name ?? '' },
+      };
     } catch {
       return { success: false, user: null };
     }

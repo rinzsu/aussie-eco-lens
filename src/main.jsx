@@ -1,4 +1,4 @@
-// import './amplifyConfig.js'   // TODO: re-enable when Cognito client secret issue is resolved
+import './amplifyConfig.js'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'

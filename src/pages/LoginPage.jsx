@@ -164,10 +164,10 @@ export default function LoginPage() {
             </form>
 
             <p style={{ textAlign: 'center', fontSize: 13, color: '#81756e', margin: '16px 0 0' }}>
-              Didn't receive a verification email?{' '}
+              Didn't receive a verification code?{' '}
               <button onClick={handleResend} disabled={resending}
                 style={{ background: 'none', border: 'none', cursor: resending ? 'not-allowed' : 'pointer', color: '#755a34', fontWeight: 600, fontSize: 13, padding: 0, textDecoration: 'underline' }}>
-                {resending ? 'Sending…' : 'Resend verification link'}
+                {resending ? 'Sending…' : 'Resend verification code'}
               </button>
             </p>
             <p style={{ textAlign: 'center', fontSize: 14, color: '#4f453f', margin: '12px 0 0' }}>

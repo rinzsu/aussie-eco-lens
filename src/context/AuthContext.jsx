@@ -32,8 +32,8 @@ export function AuthProvider({ children }) {
   }, []);
 
   // ── Sign Up ─────────────────────────────────────────────────────────────────
-  const signUp = useCallback(async ({ email, password, firstName, lastName }) => {
-    return authService.signUp({ email, password, firstName, lastName });
+  const signUp = useCallback(async ({ email, firstName, lastName }) => {
+    return authService.signUp({ email, firstName, lastName });
   }, []);
 
   // ── Sign Out ────────────────────────────────────────────────────────────────
@@ -42,7 +42,10 @@ export function AuthProvider({ children }) {
     setUser(null);
   }, []);
 
-  // ── Resend verification email (AUTH-02) ─────────────────────────────────────
+  const confirmSignUp = useCallback(async (email, code) => {
+    return authService.confirmSignUp(email, code);
+  }, []);
+
   const resendVerification = useCallback(async (email) => {
     return authService.resendVerification(email);
   }, []);
@@ -54,6 +57,7 @@ export function AuthProvider({ children }) {
       isAuthenticated: !!user,
       signIn,
       signUp,
+      confirmSignUp,
       signOut,
       resendVerification,
     }}>
