@@ -4,8 +4,15 @@ import Footer from '../components/Footer';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 
-const strengthLabels = ['Too Weak', 'Weak', 'Fair', 'Good', 'Strong'];
-const strengthColors = ['#d2c4bc', '#ba1a1a', '#755a34', '#dec1af', '#26170c'];
+function getPassRules(val) {
+  return {
+    length:    val.length >= 8,
+    uppercase: /[A-Z]/.test(val),
+    lowercase: /[a-z]/.test(val),
+    number:    /[0-9]/.test(val),
+    special:   /[^A-Za-z0-9]/.test(val),
+  };
+}
 
 export default function LoginPage() {
   const navigate                   = useNavigate();
@@ -23,7 +30,6 @@ export default function LoginPage() {
   const [needsNewPassword, setNeedsNewPassword] = useState(false);
   const [newPassword,      setNewPassword]      = useState('');
   const [showNewPass,      setShowNewPass]       = useState(false);
-  const [newPassStrength,  setNewPassStrength]   = useState(0);
   const [newPassError,     setNewPassError]      = useState('');
 
   const from = location.state?.from?.pathname ?? '/';
@@ -64,19 +70,17 @@ export default function LoginPage() {
   const handleNewPassChange = (val) => {
     setNewPassword(val);
     setNewPassError('');
-    let s = 0;
-    if (val.length >= 8)            s++;
-    if (val.match(/[A-Z]/))         s++;
-    if (val.match(/[0-9]/))         s++;
-    if (val.match(/[^A-Za-z0-9]/)) s++;
-    setNewPassStrength(s);
   };
 
   const handleCompleteNewPassword = async (e) => {
     e.preventDefault();
     if (!newPassword) { setNewPassError('Password is required.'); return; }
-    if (newPassword.length < 8) { setNewPassError('Password must be at least 8 characters.'); return; }
-    if (newPassStrength < 2) { setNewPassError('Password is too weak. Add uppercase letters, numbers, or symbols.'); return; }
+    const rules = getPassRules(newPassword);
+    if (!rules.length)    { setNewPassError('Password must be at least 8 characters.'); return; }
+    if (!rules.uppercase) { setNewPassError('Password must contain at least 1 uppercase letter.'); return; }
+    if (!rules.lowercase) { setNewPassError('Password must contain at least 1 lowercase letter.'); return; }
+    if (!rules.number)    { setNewPassError('Password must contain at least 1 number.'); return; }
+    if (!rules.special)   { setNewPassError('Password must contain at least 1 special character.'); return; }
 
     setLoading(true);
     const tid = toast.loading('Setting new password…');
@@ -169,16 +173,28 @@ export default function LoginPage() {
                       </div>
                       {newPassError && <span style={{ fontSize: 12, color: '#ba1a1a', marginLeft: 4 }}>{newPassError}</span>}
                     </div>
-                    {newPassword && (
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <div style={{ display: 'flex', gap: 4 }}>
-                          {[1,2,3,4].map(i => (
-                            <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i <= newPassStrength ? strengthColors[newPassStrength] : '#e4e2de', transition: 'background-color 0.2s' }} />
+                    {newPassword && (() => {
+                      const rules = getPassRules(newPassword);
+                      const items = [
+                        { key: 'length',    label: 'At least 8 characters' },
+                        { key: 'uppercase', label: 'At least 1 uppercase letter' },
+                        { key: 'lowercase', label: 'At least 1 lowercase letter' },
+                        { key: 'number',    label: 'At least 1 number' },
+                        { key: 'special',   label: 'At least 1 special character' },
+                      ];
+                      return (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 4, paddingLeft: 4 }}>
+                          {items.map(({ key, label }) => (
+                            <div key={key} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                              <span className="material-symbols-outlined" style={{ fontSize: 14, color: rules[key] ? '#26170c' : '#d2c4bc', fontVariationSettings: "'FILL' 1" }}>
+                                {rules[key] ? 'check_circle' : 'radio_button_unchecked'}
+                              </span>
+                              <span style={{ fontSize: 12, color: rules[key] ? '#26170c' : '#81756e' }}>{label}</span>
+                            </div>
                           ))}
                         </div>
-                        <span style={{ fontSize: 11, color: strengthColors[newPassStrength], fontWeight: 500 }}>{strengthLabels[newPassStrength]}</span>
-                      </div>
-                    )}
+                      );
+                    })()}
                   </div>
                   <button type="submit" disabled={loading}
                     style={{ width: '100%', padding: 14, backgroundColor: loading ? '#d2c4bc' : '#26170c', color: '#ffffff', border: 'none', borderRadius: 8, fontSize: 16, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer', transition: 'background-color 0.2s' }}>
