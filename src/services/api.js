@@ -20,10 +20,8 @@
 
 import {
   signIn as cognitoSignIn,
-  signUp as cognitoSignUp,
   signOut as cognitoSignOut,
-  confirmSignUp as cognitoConfirmSignUp,
-  resendSignUpCode,
+  confirmSignIn as cognitoConfirmSignIn,
   fetchAuthSession,
   fetchUserAttributes,
 } from 'aws-amplify/auth';
@@ -69,11 +67,33 @@ async function apiFetch(url, options = {}) {
 // ─────────────────────────────────────────────────────────────────────────────
 export const authService = {
 
+  async signUp({ email, firstName, lastName }) {
+    // Backend Lambda calls adminCreateUser — Cognito emails the temporary password.
+    // TODO: implement POST /sign-up Lambda (adminCreateUser with email, given_name, family_name)
+    try {
+      const res = await fetch(`${API_BASE}/sign-up`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, given_name: firstName, family_name: lastName }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const msg = body.message ?? body.error ?? `HTTP ${res.status}`;
+        if (msg.includes('already exists') || msg.includes('UsernameExistsException'))
+          return { success: false, error: 'An account with that email already exists.' };
+        return { success: false, error: msg };
+      }
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Sign up failed.' };
+    }
+  },
+
   async signIn(email, password) {
     try {
       const result = await cognitoSignIn({ username: email, password });
-      if (result.nextStep?.signInStep === 'CONFIRM_SIGN_UP') {
-        return { success: false, error: 'Please verify your email before signing in.' };
+      if (result.nextStep?.signInStep === 'CONFIRM_SIGN_IN_WITH_NEW_PASSWORD_REQUIRED') {
+        return { success: false, needsNewPassword: true };
       }
       if (!result.isSignedIn) {
         return { success: false, error: 'Sign in incomplete. Please try again.' };
@@ -88,36 +108,17 @@ export const authService = {
     }
   },
 
-  async signUp({ email, password, firstName, lastName }) {
+  async completeNewPassword(newPassword) {
     try {
-      // User pool uses email as alias — username must not be in email format.
-      // We generate a unique username from the email; users still sign in with their email.
-      const username = email.replace('@', '_at_').replace(/\./g, '_').toLowerCase();
-      const result = await cognitoSignUp({
-        username,
-        password,
-        options: { userAttributes: { email, given_name: firstName, family_name: lastName } },
-      });
+      const result = await cognitoConfirmSignIn({ challengeResponse: newPassword });
+      if (!result.isSignedIn) return { success: false, error: 'Could not complete sign in.' };
+      const attrs = await fetchUserAttributes();
       return {
         success: true,
-        needsVerification: result.nextStep?.signUpStep === 'CONFIRM_SIGN_UP',
+        user: { email: attrs.email, firstName: attrs.given_name ?? '', lastName: attrs.family_name ?? '' },
       };
     } catch (err) {
-      const msg = err.message ?? 'Sign up failed.';
-      if (msg.includes('already exists') || msg.includes('UsernameExistsException'))
-        return { success: false, error: 'An account with that email already exists.' };
-      if (msg.includes('InvalidPasswordException'))
-        return { success: false, error: 'Password must be at least 8 characters with uppercase, number, and symbol.' };
-      return { success: false, error: msg };
-    }
-  },
-
-  async confirmSignUp(email, code) {
-    try {
-      await cognitoConfirmSignUp({ username: email, confirmationCode: code });
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message ?? 'Verification failed.' };
+      return { success: false, error: err.message ?? 'Failed to set new password.' };
     }
   },
 
@@ -127,15 +128,6 @@ export const authService = {
       return { success: true };
     } catch (err) {
       return { success: false, error: err.message };
-    }
-  },
-
-  async resendVerification(email) {
-    try {
-      await resendSignUpCode({ username: email });
-      return { success: true };
-    } catch (err) {
-      return { success: false, error: err.message ?? 'Could not resend code.' };
     }
   },
 

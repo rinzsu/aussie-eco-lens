@@ -4,39 +4,17 @@ import Footer from '../components/Footer';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../components/Toast';
 
-const strengthLabels = ['Too Weak', 'Weak', 'Fair', 'Good', 'Strong'];
-const strengthColors = ['#d2c4bc', '#ba1a1a', '#755a34', '#dec1af', '#26170c'];
-
 export default function SignUpPage() {
-  const navigate                   = useNavigate();
-  const { signUp, confirmSignUp, resendVerification } = useAuth();
-  const { toast }                  = useToast();
+  const navigate       = useNavigate();
+  const { signUp }     = useAuth();
+  const { toast }      = useToast();
 
-  const [firstName,    setFirstName]    = useState('');
-  const [lastName,     setLastName]     = useState('');
-  const [email,        setEmail]        = useState('');
-  const [password,     setPassword]     = useState('');
-  const [showPass,     setShowPass]     = useState(false);
-  const [passStrength, setPassStrength] = useState(0);
-  const [loading,      setLoading]      = useState(false);
-  const [fieldError,   setFieldError]   = useState({});
-
-  const [verifyStep,   setVerifyStep]   = useState(false);
-  const [verifyCode,   setVerifyCode]   = useState('');
-  const [verifyError,  setVerifyError]  = useState('');
-  const [resending,    setResending]    = useState(false);
-
-  const handlePassChange = (e) => {
-    const val = e.target.value;
-    setPassword(val);
-    clearErr('password');
-    let s = 0;
-    if (val.length >= 8)             s++;
-    if (val.match(/[A-Z]/))          s++;
-    if (val.match(/[0-9]/))          s++;
-    if (val.match(/[^A-Za-z0-9]/))  s++;
-    setPassStrength(s);
-  };
+  const [firstName,  setFirstName]  = useState('');
+  const [lastName,   setLastName]   = useState('');
+  const [email,      setEmail]      = useState('');
+  const [loading,    setLoading]    = useState(false);
+  const [fieldError, setFieldError] = useState({});
+  const [done,       setDone]       = useState(false);
 
   function validate() {
     const errs = {};
@@ -46,12 +24,6 @@ export default function SignUpPage() {
       errs.email = 'Email is required.';
     else if (!/\S+@\S+\.\S+/.test(email))
       errs.email = 'Enter a valid email address.';
-    if (!password)
-      errs.password = 'Password is required.';
-    else if (password.length < 8)
-      errs.password = 'Password must be at least 8 characters.';
-    else if (passStrength < 2)
-      errs.password = 'Password is too weak. Add uppercase letters, numbers, or symbols.';
     setFieldError(errs);
     return Object.keys(errs).length === 0;
   }
@@ -62,48 +34,15 @@ export default function SignUpPage() {
 
     setLoading(true);
     const tid = toast.loading('Creating your account…');
-    const result = await signUp({ email, password, firstName, lastName });
+    const result = await signUp({ email, firstName, lastName });
     setLoading(false);
 
     if (result.success) {
-      if (result.needsVerification) {
-        toast.update(tid, 'success', 'Account created! Enter the 6-digit code sent to your email.');
-        setVerifyStep(true);
-      } else {
-        toast.update(tid, 'success', 'Account created! You can now log in.');
-        setTimeout(() => navigate('/login'), 1500);
-      }
+      toast.update(tid, 'success', 'Account created! Check your email for a temporary password.');
+      setDone(true);
     } else {
       toast.update(tid, 'error', result.error ?? 'Sign-up failed. Please try again.');
     }
-  };
-
-  const handleVerify = async (e) => {
-    e.preventDefault();
-    if (!verifyCode.trim()) { setVerifyError('Please enter the verification code.'); return; }
-    setLoading(true);
-    const tid = toast.loading('Verifying…');
-    const result = await confirmSignUp(email, verifyCode.trim());
-    setLoading(false);
-    if (result.success) {
-      toast.update(tid, 'success', 'Email verified! You can now log in.');
-      setTimeout(() => navigate('/login'), 1200);
-    } else {
-      toast.update(tid, 'error', result.error ?? 'Invalid code. Please try again.');
-      setVerifyError(result.error ?? 'Invalid code.');
-    }
-  };
-
-  const handleResendCode = async () => {
-    setResending(true);
-    const tid = toast.loading('Resending code…');
-    const result = await resendVerification(email);
-    if (result.success) {
-      toast.update(tid, 'success', 'A new code has been sent to your email.');
-    } else {
-      toast.update(tid, 'error', result.error ?? 'Could not resend code.');
-    }
-    setResending(false);
   };
 
   const inputBase = (hasError) => ({
@@ -133,59 +72,8 @@ export default function SignUpPage() {
         </div>
       </header>
 
-      {/* Main */}
       <main className="flex-grow flex items-center justify-center" style={{ padding: '96px 16px 48px', minHeight: '100vh' }}>
-
-        {/* ── Verification code step ── */}
-        {verifyStep && (
-          <div className="w-full overflow-hidden rounded-xl"
-            style={{ maxWidth: 448, backgroundColor: '#ffffff', boxShadow: '0 2px 12px rgba(38,23,12,0.08)' }}>
-            <div className="h-32 w-full relative overflow-hidden" style={{ backgroundColor: '#3d2b1f' }}>
-              <div className="absolute inset-0 flex items-center justify-center">
-                <h1 style={{ fontFamily: 'Epilogue', fontSize: 28, fontWeight: 700, color: '#ffffff', margin: 0 }}>Verify Your Email</h1>
-              </div>
-            </div>
-            <div style={{ padding: '32px 40px 48px' }}>
-              <p style={{ fontSize: 15, color: '#4f453f', marginBottom: 24 }}>
-                We sent a 6-digit code to <strong>{email}</strong>. Enter it below to activate your account.
-              </p>
-              <form onSubmit={handleVerify} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Verification Code</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="123456"
-                    value={verifyCode}
-                    onChange={e => { setVerifyCode(e.target.value); setVerifyError(''); }}
-                    style={{
-                      width: '100%', backgroundColor: '#f5f3ef', borderTop: 'none', borderLeft: 'none', borderRight: 'none',
-                      borderBottom: `2px solid ${verifyError ? '#ba1a1a' : '#d2c4bc'}`,
-                      padding: '12px 4px', fontSize: 20, letterSpacing: '0.3em',
-                      borderRadius: '6px 6px 0 0', outline: 'none', boxSizing: 'border-box',
-                    }}
-                  />
-                  {verifyError && <span style={{ fontSize: 12, color: '#ba1a1a', paddingLeft: 4 }}>{verifyError}</span>}
-                </div>
-                <button type="submit" disabled={loading}
-                  style={{ width: '100%', padding: 14, backgroundColor: loading ? '#d2c4bc' : '#26170c', color: '#ffffff', border: 'none', borderRadius: 8, fontSize: 16, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer' }}>
-                  {loading ? 'Verifying…' : 'Verify Email'}
-                </button>
-              </form>
-              <p style={{ textAlign: 'center', fontSize: 13, color: '#81756e', margin: '20px 0 0' }}>
-                Didn't receive a code?{' '}
-                <button onClick={handleResendCode} disabled={resending}
-                  style={{ background: 'none', border: 'none', cursor: resending ? 'not-allowed' : 'pointer', color: '#755a34', fontWeight: 600, fontSize: 13, padding: 0, textDecoration: 'underline' }}>
-                  {resending ? 'Sending…' : 'Resend code'}
-                </button>
-              </p>
-            </div>
-          </div>
-        )}
-
-        {/* ── Registration form step ── */}
-        {!verifyStep && <div className="w-full overflow-hidden rounded-xl"
+        <div className="w-full overflow-hidden rounded-xl"
           style={{ maxWidth: 448, backgroundColor: '#ffffff', boxShadow: '0 2px 12px rgba(38,23,12,0.08)' }}>
 
           {/* Hero banner */}
@@ -202,89 +90,80 @@ export default function SignUpPage() {
           </div>
 
           <div style={{ padding: '32px 40px 48px' }}>
-            <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
 
-              {/* Name row */}
-              <div className="grid grid-cols-2" style={{ gap: 16 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>First name <span style={{ color: '#ba1a1a' }}>*</span></label>
-                  <input placeholder="Steve" value={firstName}
-                    onChange={e => { setFirstName(e.target.value); clearErr('firstName'); }}
-                    style={inputBase(fieldError.firstName)}
-                    onFocus={e => { if (!fieldError.firstName) e.target.style.borderBottomColor = '#26170c'; }}
-                    onBlur={e => { if (!fieldError.firstName) e.target.style.borderBottomColor = '#d2c4bc'; }}
-                  />
-                  {fieldError.firstName && <span style={{ fontSize: 11, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.firstName}</span>}
-                </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Last name <span style={{ color: '#ba1a1a' }}>*</span></label>
-                  <input placeholder="Irwin" value={lastName}
-                    onChange={e => { setLastName(e.target.value); clearErr('lastName'); }}
-                    style={inputBase(fieldError.lastName)}
-                    onFocus={e => { if (!fieldError.lastName) e.target.style.borderBottomColor = '#26170c'; }}
-                    onBlur={e => { if (!fieldError.lastName) e.target.style.borderBottomColor = '#d2c4bc'; }}
-                  />
-                  {fieldError.lastName && <span style={{ fontSize: 11, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.lastName}</span>}
-                </div>
+            {/* ── Success state ── */}
+            {done ? (
+              <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+                <span className="material-symbols-outlined" style={{ fontSize: 48, color: '#26170c', fontVariationSettings: "'FILL' 1" }}>mark_email_read</span>
+                <h2 style={{ fontFamily: 'Epilogue', fontSize: 22, fontWeight: 700, color: '#26170c', margin: 0 }}>Check your email</h2>
+                <p style={{ fontSize: 15, color: '#4f453f', margin: 0 }}>
+                  We sent a temporary password to <strong>{email}</strong>.<br />
+                  Use it to log in, then you'll be asked to set a new password.
+                </p>
+                <button
+                  onClick={() => navigate('/login')}
+                  style={{ marginTop: 8, width: '100%', padding: 14, backgroundColor: '#26170c', color: '#ffffff', border: 'none', borderRadius: 8, fontSize: 16, fontWeight: 600, cursor: 'pointer' }}>
+                  Go to Login
+                </button>
               </div>
+            ) : (
 
-              {/* Email */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Email address <span style={{ color: '#ba1a1a' }}>*</span></label>
-                <input type="email" placeholder="ranger@eco.org.au" value={email}
-                  onChange={e => { setEmail(e.target.value); clearErr('email'); }}
-                  style={inputBase(fieldError.email)}
-                  onFocus={e => { if (!fieldError.email) e.target.style.borderBottomColor = '#26170c'; }}
-                  onBlur={e => { if (!fieldError.email) e.target.style.borderBottomColor = '#d2c4bc'; }}
-                />
-                {fieldError.email && <span style={{ fontSize: 12, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.email}</span>}
-              </div>
+              /* ── Registration form ── */
+              <form onSubmit={handleSubmit} noValidate style={{ display: 'flex', flexDirection: 'column', gap: 28 }}>
 
-              {/* Password */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                  <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Password <span style={{ color: '#ba1a1a' }}>*</span></label>
-                  <div style={{ position: 'relative' }}>
-                    <input
-                      type={showPass ? 'text' : 'password'}
-                      placeholder="••••••••"
-                      value={password}
-                      onChange={handlePassChange}
-                      style={{ ...inputBase(fieldError.password), padding: '12px 40px 12px 4px' }}
-                      onFocus={e => { if (!fieldError.password) e.target.style.borderBottomColor = '#26170c'; }}
-                      onBlur={e => { if (!fieldError.password) e.target.style.borderBottomColor = '#d2c4bc'; }}
+                {/* Name row */}
+                <div className="grid grid-cols-2" style={{ gap: 16 }}>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>First name <span style={{ color: '#ba1a1a' }}>*</span></label>
+                    <input placeholder="Steve" value={firstName}
+                      onChange={e => { setFirstName(e.target.value); clearErr('firstName'); }}
+                      style={inputBase(fieldError.firstName)}
+                      onFocus={e => { if (!fieldError.firstName) e.target.style.borderBottomColor = '#26170c'; }}
+                      onBlur={e => { if (!fieldError.firstName) e.target.style.borderBottomColor = '#d2c4bc'; }}
                     />
-                    <button type="button" onClick={() => setShowPass(!showPass)}
-                      style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: '#81756e', padding: 0 }}>
-                      <span className="material-symbols-outlined" style={{ fontSize: 20 }}>{showPass ? 'visibility_off' : 'visibility'}</span>
-                    </button>
+                    {fieldError.firstName && <span style={{ fontSize: 11, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.firstName}</span>}
                   </div>
-                  {fieldError.password && <span style={{ fontSize: 11, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.password}</span>}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Last name <span style={{ color: '#ba1a1a' }}>*</span></label>
+                    <input placeholder="Irwin" value={lastName}
+                      onChange={e => { setLastName(e.target.value); clearErr('lastName'); }}
+                      style={inputBase(fieldError.lastName)}
+                      onFocus={e => { if (!fieldError.lastName) e.target.style.borderBottomColor = '#26170c'; }}
+                      onBlur={e => { if (!fieldError.lastName) e.target.style.borderBottomColor = '#d2c4bc'; }}
+                    />
+                    {fieldError.lastName && <span style={{ fontSize: 11, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.lastName}</span>}
+                  </div>
                 </div>
-                {password && (
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      {[1,2,3,4].map(i => (
-                        <div key={i} style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: i <= passStrength ? strengthColors[passStrength] : '#e4e2de', transition: 'background-color 0.2s' }} />
-                      ))}
-                    </div>
-                    <span style={{ fontSize: 11, color: strengthColors[passStrength], fontWeight: 500 }}>{strengthLabels[passStrength]}</span>
-                  </div>
-                )}
-              </div>
 
-              <button type="submit" disabled={loading}
-                style={{ width: '100%', padding: 14, backgroundColor: loading ? '#d2c4bc' : '#26170c', color: '#ffffff', border: 'none', borderRadius: 8, fontSize: 16, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer', transition: 'background-color 0.2s' }}>
-                {loading ? 'Creating account…' : 'Create Account'}
-              </button>
-            </form>
+                {/* Email */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  <label style={{ fontSize: 14, fontWeight: 500, color: '#4f453f', paddingLeft: 4 }}>Email address <span style={{ color: '#ba1a1a' }}>*</span></label>
+                  <input type="email" placeholder="ranger@eco.org.au" value={email}
+                    onChange={e => { setEmail(e.target.value); clearErr('email'); }}
+                    style={inputBase(fieldError.email)}
+                    onFocus={e => { if (!fieldError.email) e.target.style.borderBottomColor = '#26170c'; }}
+                    onBlur={e => { if (!fieldError.email) e.target.style.borderBottomColor = '#d2c4bc'; }}
+                  />
+                  {fieldError.email && <span style={{ fontSize: 12, color: '#ba1a1a', paddingLeft: 4 }}>{fieldError.email}</span>}
+                </div>
 
-            <p style={{ textAlign: 'center', fontSize: 14, color: '#4f453f', margin: '24px 0 0' }}>
-              Already have an account?{' '}
-              <Link to="/login" style={{ fontWeight: 600, color: '#26170c', textDecoration: 'none' }}>Sign in</Link>
-            </p>
+                <p style={{ fontSize: 13, color: '#81756e', margin: 0 }}>
+                  A temporary password will be sent to your email after sign-up.
+                </p>
+
+                <button type="submit" disabled={loading}
+                  style={{ width: '100%', padding: 14, backgroundColor: loading ? '#d2c4bc' : '#26170c', color: '#ffffff', border: 'none', borderRadius: 8, fontSize: 16, fontWeight: 600, cursor: loading ? 'not-allowed' : 'pointer', transition: 'background-color 0.2s' }}>
+                  {loading ? 'Creating account…' : 'Create Account'}
+                </button>
+
+                <p style={{ textAlign: 'center', fontSize: 14, color: '#4f453f', margin: 0 }}>
+                  Already have an account?{' '}
+                  <Link to="/login" style={{ fontWeight: 600, color: '#26170c', textDecoration: 'none' }}>Sign in</Link>
+                </p>
+              </form>
+            )}
           </div>
-        </div>}
+        </div>
       </main>
       <Footer />
     </div>
