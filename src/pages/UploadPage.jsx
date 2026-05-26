@@ -394,12 +394,38 @@ function QueueItem({ item, isLast, onRemove, onRetry }) {
           </p>
           <p style={{ fontSize: 12, color: '#81756e', margin: '2px 0 0' }}>{formatBytes(file.size)}</p>
 
-          {/* Progress bar */}
-          {status === 'uploading' && (
-            <div style={{ marginTop: 8, height: 4, backgroundColor: '#e4e2de', borderRadius: 9999, overflow: 'hidden' }}>
-              <div style={{ height: '100%', width: `${progress}%`, backgroundColor: '#755a34', borderRadius: 9999, transition: 'width 0.3s' }} />
-            </div>
-          )}
+          {/* Progress bar with percentage */}
+          {status === 'uploading' && (() => {
+            const pct = Math.min(100, Math.max(0, Math.round(progress ?? 0)));
+            return (
+              <div style={{ marginTop: 8 }}>
+                <div className="flex justify-between items-center" style={{ marginBottom: 4 }}>
+                  <span style={{ fontSize: 11, color: '#81756e' }}>Uploading</span>
+                  <span style={{ fontSize: 11, fontWeight: 600, color: '#755a34', fontVariantNumeric: 'tabular-nums' }}>
+                    {pct}%
+                  </span>
+                </div>
+                <div
+                  role="progressbar"
+                  aria-valuenow={pct}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-label={`Upload progress for ${file.name}`}
+                  style={{ height: 6, backgroundColor: '#e4e2de', borderRadius: 9999, overflow: 'hidden' }}
+                >
+                  <div
+                    style={{
+                      height: '100%',
+                      width: `${pct}%`,
+                      backgroundColor: '#755a34',
+                      borderRadius: 9999,
+                      transition: 'width 0.3s ease',
+                    }}
+                  />
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Error message */}
           {status === 'error' && (
