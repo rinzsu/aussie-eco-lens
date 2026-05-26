@@ -149,47 +149,136 @@ export const authService = {
 // ─────────────────────────────────────────────────────────────────────────────
 // UPLOAD SERVICE  (Talent — S3 + Ufa — Lambda trigger)
 // ─────────────────────────────────────────────────────────────────────────────
+
+function apiBaseUrl() {
+  return (API_BASE ?? '').trim().replace(/\/$/, '');
+}
+
+/** Step 3 — PUT the file directly to S3 (progress via XHR upload events). */
+function putFileToPresignedUrl(presignedUrl, file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.upload.addEventListener('progress', (e) => {
+      if (e.lengthComputable) {
+        onProgress?.(Math.min(100, Math.max(0, Math.round((e.loaded / e.total) * 100))));
+      }
+    });
+    xhr.addEventListener('load', () => {
+      if (xhr.status >= 200 && xhr.status < 300) resolve();
+      else reject(new Error(`Storage upload failed (HTTP ${xhr.status}).`));
+    });
+    xhr.addEventListener('error', () => reject(new Error('Network error while uploading to storage.')));
+    xhr.addEventListener('abort', () => reject(new Error('Upload cancelled.')));
+    xhr.open('PUT', presignedUrl);
+    xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
+    xhr.send(file);
+  });
+}
+
 export const uploadService = {
   /**
    * Upload a media file to S3.
    * Steps (backend):
-   *   1. Generate file checksum for deduplication
-   *   2. Request a pre-signed S3 URL from API Gateway
+   *   1. Generate file checksum for deduplication (client-side in UploadPage.jsx)
+   *   2. Request a pre-signed S3 URL from API Gateway — POST /files/upload + JWT
    *   3. PUT the file directly to S3
    *   4. Lambda trigger fires: thumbnail generation + ML tagging
    *
    * @param {File} file
-   * @param {function} onProgress  called with (percent: number)
+   * @param {string|null} checksum  SHA-256 hex from UploadPage
+   * @param {function} onProgress  called with (percent: number) during S3 PUT
+   *
+   * BE contract — POST {API_BASE}/files/upload (Cognito JWT via authHeaders / apiFetch)
+   * Request:  { checksum, filename, contentType }
+   * 409:      { existingUrl } (or fileUrl) → { duplicate: true, existingUrl }
+   * 200:      { presignedUrl, fileUrl, thumbnailUrl?, tags? }
    */
   async uploadFile(file, checksum, onProgress) {
-    // ── SIMULATED ──────────────────────────────────────────
-    for (let p = 0; p <= 100; p += 20) {
-      await delay(300);
-      onProgress?.(p);
+    // ── Previously SIMULATED (replaced by live flow below) ─────────────────
+    // for (let p = 0; p <= 100; p += 20) {
+    //   await delay(300);
+    //   onProgress?.(p);
+    // }
+    // const isDuplicate = false;
+    // if (isDuplicate) return { success: false, duplicate: true, existingUrl: null };
+    // return {
+    //   success: true,
+    //   data: {
+    //     fileUrl: `https://s3.amazonaws.com/ecolens-bucket/${file.name}`,
+    //     thumbnailUrl: `https://s3.amazonaws.com/ecolens-bucket/thumbnails/${file.name}`,
+    //     tags: ['koala', 'eucalyptus'],
+    //     fileType: file.type,
+    //   },
+    // };
+
+    const base = apiBaseUrl();
+    if (!base || !/^https?:\/\//i.test(base)) {
+      return { success: false, error: 'Upload API is not configured. Set VITE_API_BASE_URL in .env.' };
     }
-    // The checksum is sent to the API; if it returns 409 the response includes existingUrl
-    // TODO (Talent): send checksum in upload request header or body
-    // Example 409 response shape: { success: false, duplicate: true, existingUrl: 'https://...' }
-    const isDuplicate = false;
-    if (isDuplicate) return { success: false, duplicate: true, existingUrl: null };
-    return {
-      success: true,
-      data: {
-        fileUrl: `https://s3.amazonaws.com/ecolens-bucket/${file.name}`,
-        thumbnailUrl: `https://s3.amazonaws.com/ecolens-bucket/thumbnails/${file.name}`,
-        tags: ['koala', 'eucalyptus'],
-        fileType: file.type,
-      },
-    };
-    // ── REPLACE WITH: ──────────────────────────────────────
-    // 1. checksum is already computed client-side and passed in as parameter
-    // 2. const { presignedUrl } = await fetch(`${API_BASE}/upload/presign`, {
-    //      method: 'POST',
-    //      headers: { 'Content-Type': 'application/json', ...authHeaders() },
-    //      body: JSON.stringify({ filename: file.name, contentType: file.type, checksum }),
-    //    }).then(r => r.json());
-    // 3. await fetch(presignedUrl, { method: 'PUT', body: file });
-    // 4. Poll or subscribe to completion event, return tags & URLs
+
+    try {
+      onProgress?.(0);
+
+      // Step 2 — checksum is already computed client-side and passed in as parameter
+      // TODO (Talent/BE): ensure POST /files/upload Lambda returns presignedUrl + fileUrl
+      // Example 409 response shape: { existingUrl: 'https://...' }
+      const initRes = await apiFetch(`${base}/files/upload`, {
+        method: 'POST',
+        body: JSON.stringify({
+          checksum: checksum ?? '',
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+
+      if (!initRes) {
+        return { success: false, error: 'Session expired. Please sign in again.' };
+      }
+
+      if (initRes.status === 409) {
+        const body = await initRes.json().catch(() => ({}));
+        return {
+          success: false,
+          duplicate: true,
+          existingUrl: body.existingUrl ?? body.fileUrl ?? null,
+        };
+      }
+
+      if (!initRes.ok) {
+        const body = await initRes.json().catch(() => ({}));
+        const msg = body.message ?? body.error ?? `Upload failed (HTTP ${initRes.status}).`;
+        return { success: false, error: msg };
+      }
+
+      const body = await initRes.json();
+      const presignedUrl = body.presignedUrl ?? body.uploadUrl;
+      if (!presignedUrl) {
+        return { success: false, error: 'Server did not return a presigned upload URL.' };
+      }
+
+      // Step 3 — await fetch(presignedUrl, { method: 'PUT', body: file }); (XHR for progress %)
+      await putFileToPresignedUrl(presignedUrl, file, onProgress);
+      onProgress?.(100);
+
+      // Step 4 — Poll or subscribe to completion event if tags not in init response
+      const tags = Array.isArray(body.tags)
+        ? body.tags
+        : body.tags && typeof body.tags === 'object'
+          ? Object.keys(body.tags)
+          : [];
+
+      return {
+        success: true,
+        data: {
+          fileUrl: body.fileUrl ?? presignedUrl.split('?')[0],
+          thumbnailUrl: body.thumbnailUrl ?? null,
+          tags,
+          fileType: file.type,
+        },
+      };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Upload failed.' };
+    }
   },
 };
 
