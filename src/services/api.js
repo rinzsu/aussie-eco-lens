@@ -45,6 +45,25 @@ async function authHeaders() {
   return t ? { Authorization: `Bearer ${t}` } : {};
 }
 
+/**
+ * Wrapper around fetch that handles expired/invalid tokens.
+ * If the API returns 401, signs the user out and redirects to /signup.
+ */
+async function apiFetch(url, options = {}) {
+  const headers = await authHeaders();
+  const response = await fetch(url, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...headers, ...(options.headers ?? {}) },
+  });
+  if (response.status === 401) {
+    // Token expired or invalid — sign out and redirect to login
+    await cognitoSignOut().catch(() => {});
+    window.location.href = '/signup';
+    return null;
+  }
+  return response;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // AUTH SERVICE  — AWS Cognito via Amplify v6
 // ─────────────────────────────────────────────────────────────────────────────
