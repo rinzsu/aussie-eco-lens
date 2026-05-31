@@ -293,14 +293,22 @@ export const queryService = {
    * Backend: logical AND between all requested tags.
    */
   async searchByTags(tagCounts) {
-    await delay(1000);
-    // TODO: POST /query/tags  body: { tags: tagCounts }
-    return {
-      success: true,
-      data: [
-        { type: 'image', name: 'obs_koala_blue_mountains.jpg', thumbnailUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDL3D4fHdwaX_qJLSvM9h1JryQMVNXBYyNKp7ML8uGdKwsmu1oDVzguIG1A2M5LgSJSCCn-PcFpV4vezy8hwGHMQ-7FuNl4RDKqMfWH8i9eEpvLEoVATgT2Itm0FmuQxjgToOEUz4nLNc5cjLE2U2qorT1r2-UD7V_9R_3cUbjQevEFE925CUJWEz93ewzr3D-Ho61TzjlJAon8yHEUIXFZq5XOzckoL2lXBzjTGFI8tMXNuA81X883jbsvXpT8qBBjzjmBm9EEINM', fileUrl: 'https://...', tags: { koala: 4 } },
-      ],
-    };
+    const base = apiBaseUrl();
+    try {
+      const res = await apiFetch(`${base}/files/search/tags`, {
+        method: 'POST',
+        body: JSON.stringify({ tags: tagCounts }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body.results ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Search failed.' };
+    }
   },
 
   /**
