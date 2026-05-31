@@ -3,11 +3,11 @@
  *
  * ╔══════════════════════════════════════════════════════════════╗
  * ║  TEAM INTEGRATION GUIDE                                      ║
- * ║  • authService  → Talent (AWS Cognito)                       ║
- * ║  • uploadService → Talent (S3) + Ufa (trigger endpoints)     ║
- * ║  • queryService  → Ufa (BE REST API) + Jaslin (GCP)          ║
- * ║  • tagService    → Ufa (BE REST API)                         ║
- * ║  • notifyService → Talent (AWS SNS) / Jaslin (GCP equivalent)║
+ * ║  • authService   → AWS Cognito (live)                        ║
+ * ║  • uploadService → S3 + Firebase Firestore (live)            ║
+ * ║  • queryService  → BE REST API + GCP Cloud Run (pending)     ║
+ * ║  • tagService    → BE REST API (pending)                     ║
+ * ║  • notifyService → AWS SNS (pending)                         ║
  * ╚══════════════════════════════════════════════════════════════╝
  *
  * Each function returns { success: bool, data?, error?: string }
@@ -32,7 +32,8 @@ const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
 async function getToken() {
   try {
     const session = await fetchAuthSession();
-    return session.tokens?.accessToken?.toString() ?? null;
+    // REST API Gateway Cognito authorizer validates ID tokens, not access tokens
+    return session.tokens?.idToken?.toString() ?? session.tokens?.accessToken?.toString() ?? null;
   } catch {
     return null;
   }
@@ -147,7 +148,7 @@ export const authService = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// UPLOAD SERVICE  (Talent — S3 + Ufa — Lambda trigger)
+// UPLOAD SERVICE  (S3 + Firebase Firestore)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function apiBaseUrl() {
@@ -220,7 +221,7 @@ export const uploadService = {
       onProgress?.(0);
 
       // Step 2 — checksum is already computed client-side and passed in as parameter
-      // TODO (Talent/BE): ensure POST /files/upload Lambda returns presignedUrl + fileUrl
+      // POST /files/upload Lambda returns presignedUrl + fileUrl
       // Example 409 response shape: { existingUrl: 'https://...' }
       const initRes = await apiFetch(`${base}/files/upload`, {
         method: 'POST',
@@ -283,7 +284,7 @@ export const uploadService = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// QUERY SERVICE  (Ufa — BE API + Jaslin — GCP endpoint)
+// QUERY SERVICE  (BE REST API + GCP Cloud Run)
 // ─────────────────────────────────────────────────────────────────────────────
 export const queryService = {
   /**
@@ -293,7 +294,7 @@ export const queryService = {
    */
   async searchByTags(tagCounts) {
     await delay(1000);
-    // TODO (Ufa): POST /query/tags  body: { tags: tagCounts }
+    // TODO: POST /query/tags  body: { tags: tagCounts }
     return {
       success: true,
       data: [
@@ -308,7 +309,7 @@ export const queryService = {
    */
   async searchBySpecies(species) {
     await delay(1000);
-    // TODO (Ufa): GET /query/species?name={species}
+    // TODO: GET /query/species?name={species}
     return { success: true, data: [] };
   },
 
@@ -317,7 +318,7 @@ export const queryService = {
    */
   async searchByThumbnailUrl(thumbnailUrl) {
     await delay(600);
-    // TODO (Ufa): GET /query/thumbnail?url={thumbnailUrl}
+    // TODO: GET /query/thumbnail?url={thumbnailUrl}
     return { success: true, data: { fileUrl: thumbnailUrl.replace('/thumbnails/', '/') } };
   },
 
@@ -327,13 +328,13 @@ export const queryService = {
    */
   async searchByFile(file) {
     await delay(1500);
-    // TODO (Ufa + Jaslin): POST /query/file  multipart, ephemeral
+    // TODO: POST /query/file  multipart, ephemeral
     return { success: true, data: [] };
   },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TAG SERVICE  (Ufa — BE REST API)
+// TAG SERVICE  (BE REST API)
 // ─────────────────────────────────────────────────────────────────────────────
 export const tagService = {
   /**
@@ -344,7 +345,7 @@ export const tagService = {
    */
   async bulkUpdateTags(urls, tags, operation) {
     await delay(800);
-    // TODO (Ufa): POST /tags  body: { urls, tags, operation }
+    // TODO: POST /tags  body: { urls, tags, operation }
     return { success: true, data: { updated: urls.length } };
   },
 
@@ -354,24 +355,24 @@ export const tagService = {
    */
   async deleteFiles(urls) {
     await delay(900);
-    // TODO (Ufa): DELETE /files  body: { urls }
+    // TODO: DELETE /files  body: { urls }
     return { success: true, data: { deleted: urls.length } };
   },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NOTIFICATION SERVICE  (Talent — AWS SNS / Jaslin — GCP equivalent)
+// NOTIFICATION SERVICE  (AWS SNS)
 // ─────────────────────────────────────────────────────────────────────────────
 export const notifyService = {
   async subscribe(email, species) {
     await delay(700);
-    // TODO (Talent/Jaslin): POST /notifications/subscribe  body: { email, species }
+    // TODO: POST /notifications/subscribe  body: { email, species }
     return { success: true };
   },
 
   async unsubscribe(email, species) {
     await delay(700);
-    // TODO (Talent/Jaslin): DELETE /notifications/subscribe  body: { email, species }
+    // TODO: DELETE /notifications/subscribe  body: { email, species }
     return { success: true };
   },
 };

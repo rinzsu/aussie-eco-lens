@@ -44,18 +44,18 @@ App runs at **http://localhost:5173**
 
 ## Environment Variables
 
-Create a `.env` file in the root of this folder (copy from `.env.example`):
+Create a `.env` file in the root of this folder. Use these exact values (already configured for our team):
 
 ```env
-# AWS Cognito (ap-southeast-2) — from Talent
-VITE_COGNITO_USER_POOL_ID=ap-southeast-2_XXXXXXXXX
-VITE_COGNITO_CLIENT_ID=XXXXXXXXXXXXXXXXXXXXXXXXXX
+# AWS Cognito (ap-southeast-2) — set up by Talent
+VITE_COGNITO_USER_POOL_ID=ap-southeast-2_s93XnTgLw
+VITE_COGNITO_CLIENT_ID=76aks8uho2fcejc6a3p3k7iusf
 
-# AWS API Gateway base URL — from Ufa
-VITE_API_BASE_URL=https://your-api-gateway-url
+# AWS API Gateway base URL — set up by Talent
+VITE_API_BASE_URL=https://5lsi8lw8ni.execute-api.ap-southeast-2.amazonaws.com/prod
 
-# GCP Cloud Run base URL — from Jaslin
-VITE_GCP_API_URL=https://your-gcp-cloud-run-url
+# GCP Cloud Run base URL — set up by Jaslin (fill in when ready)
+VITE_GCP_API_URL=
 ```
 
 > `.env` is gitignored — never commit real credentials. Use `.env.example` as the template.
@@ -128,33 +128,25 @@ Authentication is handled by AWS Cognito (ap-southeast-2) via AWS Amplify v6. Co
 
 ### Setup
 
-1. Copy `.env.example` to `.env`
-2. Fill in `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID` with values from the AWS Cognito console
+1. Copy the `.env` values above (already filled in with real values)
+2. Run `npm install` then `npm run dev`
 
 `src/amplifyConfig.js` reads these values automatically — no code changes needed.
+
+### Important — API Gateway uses ID Token
+
+The REST API Gateway Cognito Authorizer validates **ID tokens**, not access tokens. The `getToken()` function in `api.js` has been updated to send the ID token:
+
+```js
+// api.js — getToken()
+return session.tokens?.idToken?.toString() ?? session.tokens?.accessToken?.toString() ?? null;
+```
+
+> ⚠️ This is already fixed — do not revert this change or uploads will return 401 and log you out.
 
 ### Important — App Client must NOT have a client secret
 
 When creating the Cognito app client, select **Single Page Application (SPA)** and make sure **"Generate client secret" is NOT ticked**. Browser-based apps cannot use client secrets.
-
-### Connecting API Gateway to Cognito
-
-API Gateway uses Cognito as a JWT authoriser. Every protected request from the frontend automatically includes:
-
-```
-Authorization: Bearer <cognito-access-token>
-```
-
-This is handled by the `authHeaders()` helper in `src/services/api.js`.
-
-**Steps to wire up a new API Gateway endpoint:**
-
-1. In API Gateway, create (or confirm) a **JWT Authorizer** using your Cognito User Pool:
-   - Issuer: `https://cognito-idp.ap-southeast-2.amazonaws.com/<your-user-pool-id>`
-   - Audience: your App Client ID
-2. Attach the authorizer to each route that should be protected
-3. Set `VITE_API_BASE_URL` in `.env` to your API Gateway invoke URL (e.g. `https://abc123.execute-api.ap-southeast-2.amazonaws.com/prod`)
-4. In `src/services/api.js`, replace the `delay()` simulations with real `fetch` calls using `await authHeaders()`
 
 ---
 
@@ -166,46 +158,64 @@ Browser (React SPA)
   ├── sign-up / login ──► AWS Cognito (ap-southeast-2)
   │                          JWT issuer / user pool
   │
-  └── JWT + request ──────► API Gateway (REST · Cognito JWT authoriser)
+  └── ID token + request ──► API Gateway (REST · Cognito JWT authoriser)
                                 │
-                     ┌──────────┼──────────────┐
-                     ▼          ▼               ▼
-              Upload handler  Query Lambda   Tag mgmt Lambda
-              (checksum·S3)  (search·delete) (bulk add/remove)
+                     ┌──────────┼──────────────┬─────────────┐
+                     ▼          ▼               ▼             ▼
+              Upload handler  Query Lambda   Tag mgmt    Delete Lambda
+              (checksum·S3)  (search)       (bulk tags)
                      │
                 ┌────┴────┐
                 ▼         ▼
-           Amazon S3   DynamoDB        Amazon SNS
-           (files·     (URLs·tags·     (tag topics·
-           thumbnails) checksums)      email alerts)
+           Amazon S3   Firebase Firestore (GCP)    Amazon SNS
+           (files·     (URLs·tags·checksums)       (email alerts)
+           thumbnails)
                               │
                     Cognito JWT forwarded
                               ▼
                      GCP (australia-southeast1)
-                     Cloud Run · Cloud Functions · Pub/Sub
+                     Cloud Run (ML species detection)
+                     Firebase Firestore (database)
 ```
 
 ---
 
-## Backend Integration Guide (for Ufa & Jaslin)
+## Infrastructure Status
+
+| Service | Provider | Status |
+|---|---|---|
+| Cognito User Pool | AWS | ✅ Live |
+| API Gateway | AWS | ✅ Live |
+| S3 Bucket (`ecolens-upload`) | AWS | ✅ Live |
+| Upload Lambda (`ecolens-upload`) | AWS | ✅ Live |
+| Firebase Firestore (`ecolens` db) | GCP | ✅ Live |
+| Query Lambda | AWS | ⏳ Pending |
+| Tag Mgmt Lambda | AWS | ⏳ Pending |
+| Delete Lambda | AWS | ⏳ Pending |
+| Notify Lambda + SNS | AWS | ⏳ Pending |
+| Cloud Run (ML model) | GCP | ⏳ Pending |
+
+---
+
+## Backend Integration Guide
 
 All API calls are centralised in **`src/services/api.js`**. Each service has clearly marked `TODO` comments showing exactly what needs to be replaced.
 
 ### How to integrate
 
-1. Set your API base URL in `.env`
+1. Set your API base URL in `.env` (already set — `VITE_API_BASE_URL`)
 2. Find the relevant service in `api.js`
-3. Replace the `delay()` simulation with a real `fetch` call using `await authHeaders()`
+3. Replace the `delay()` simulation with a real `fetch` call using `await apiFetch()`
 
 ### Services and who owns them
 
-| Service | File location | Owner |
+| Service | File location | Status |
 |---|---|---|
-| `authService` | `api.js` | Talent (AWS Cognito) ✅ Live |
-| `uploadService` | `api.js` | Talent (S3) + Ufa (Lambda trigger) |
-| `queryService` | `api.js` | Ufa (API Gateway) + Jaslin (GCP) |
-| `tagService` | `api.js` | Ufa (API Gateway) |
-| `notifyService` | `api.js` | Talent (SNS) / Jaslin (GCP) |
+| `authService` | `api.js` | ✅ Live |
+| `uploadService` | `api.js` | ✅ Live |
+| `queryService` | `api.js` | ⏳ Pending |
+| `tagService` | `api.js` | ⏳ Pending |
+| `notifyService` | `api.js` | ⏳ Pending |
 
 ### Expected response shape
 
@@ -218,13 +228,26 @@ Every function in `api.js` returns:
 
 ### Auth token
 
-Every protected API request needs the Cognito JWT attached as a header. This is already handled automatically by the `authHeaders()` helper in `api.js`:
+Every protected API request needs the Cognito **ID token** attached as a header. This is already handled automatically by the `authHeaders()` helper in `api.js`:
 
 ```
-Authorization: Bearer <cognito-access-token>
+Authorization: Bearer <cognito-id-token>
 ```
 
-Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, attach a Cognito JWT Authorizer — it validates the token automatically before invoking your Lambda.
+Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, attach a Cognito Authorizer — it validates the token automatically before invoking your Lambda.
+
+### Firestore structure
+
+Database: `ecolens` | Collection: `files`
+
+Each document contains:
+- `checksum` — SHA-256 hash of the file (used for deduplication)
+- `filename` — original file name
+- `contentType` — MIME type (e.g. `image/jpeg`)
+- `fileUrl` — full S3 URL to the original file
+- `s3Key` — S3 object key (e.g. `uploads/{checksum}/{filename}`)
+- `status` — `pending` (set on upload, update to `tagged` after ML tagging)
+- `uploadedAt` — ISO timestamp
 
 ---
 
@@ -237,16 +260,17 @@ Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, 
 | Session persistence on page refresh | ✅ Done | |
 | Sign out | ✅ Done | |
 | Protected routes | ✅ Done | Redirects to /signup |
-| File upload (drag & drop, queue, progress) | ✅ Done | API wiring pending |
+| File upload (drag & drop, queue, progress) | ✅ Live | S3 + Firebase working |
 | SHA-256 checksum for deduplication | ✅ Done | Computed client-side |
-| Search by tags + counts | ✅ Done | API wiring pending |
-| Search by species name | ✅ Done | API wiring pending |
-| Search by thumbnail URL | ✅ Done | API wiring pending |
-| Search by file (query only, not stored) | ✅ Done | API wiring pending |
-| View thumbnail results, click for full size | ✅ Done | |
-| Bulk add / remove tags | ✅ Done | API wiring pending |
-| Delete files | ✅ Done | API wiring pending |
-| Species notifications (subscribe / unsubscribe) | ✅ Done | API wiring pending |
+| Duplicate file detection (409) | ✅ Live | Firebase checksum check working |
+| Search by tags + counts | ✅ UI Done | Waiting for Query Lambda (Ufa) |
+| Search by species name | ✅ UI Done | Waiting for Query Lambda (Ufa) |
+| Search by thumbnail URL | ✅ UI Done | Waiting for Query Lambda (Ufa) |
+| Search by file (query only, not stored) | ✅ UI Done | Waiting for Query Lambda (Ufa) |
+| View thumbnail results, click for full size | ✅ UI Done | |
+| Bulk add / remove tags | ✅ UI Done | Waiting for Tag Mgmt Lambda (Ufa) |
+| Delete files | ✅ UI Done | Waiting for Delete Lambda (Ufa) |
+| Species notifications (subscribe / unsubscribe) | ✅ UI Done | Waiting for SNS setup |
 
 ---
 
@@ -256,5 +280,5 @@ Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, 
 |---|---|---|
 | Orin Rizky Amelia | 34255206 | Frontend + Documentation |
 | [Ufa] | [ID] | Backend (REST API + Lambda) |
-| [Talent] | [ID] | AWS Infrastructure |
-| [Jaslin] | [ID] | GCP Infrastructure |
+| [Talent] | [ID] | AWS Infrastructure + Firebase |
+| [Jaslin] | [ID] | GCP Infrastructure (Cloud Run) |
