@@ -294,7 +294,7 @@ Browser (React SPA)
                │
           ┌────┴────┐
           ▼         ▼
-     Amazon S3   DynamoDB        Amazon SNS
+     Amazon S3   Firestore       Amazon SNS
      (files·     (URLs·tags·     (tag topics·
      thumbnails) checksums)      email alerts)
                         │
@@ -321,7 +321,7 @@ All API calls are centralised in **`src/services/api.js`**. Each service has cle
 | Service | File location | Owner |
 |---|---|---|
 | `authService` | `api.js` | Talent (AWS Cognito) ✅ Live |
-| `uploadService` | `api.js` | Talent (S3) + Ufa (Lambda trigger) |
+| `uploadService` | `api.js` | Talent (S3) + Ufa (Lambda trigger) ✅ Live |
 | `queryService` | `api.js` | Ufa (API Gateway) + Jaslin (GCP) |
 | `tagService` | `api.js` | Ufa (API Gateway) |
 | `notifyService` | `api.js` | Talent (SNS) / Jaslin (GCP) |
@@ -362,6 +362,67 @@ Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, 
 
 ---
 
+## Upload Feature
+
+The upload flow is fully wired end-to-end: client → API Gateway → S3 → Lambda.
+
+### Supported file types & limits
+
+| Type | Formats | Max size |
+|---|---|---|
+| Images | JPEG, PNG, WebP, GIF | 200 MB |
+| Videos | MP4, MOV (QuickTime), AVI, WebM | 200 MB |
+
+### Upload flow
+
+```
+User selects / drops file(s)
+      │
+      ▼
+Client computes SHA-256 checksum  (Web Crypto API, client-side)
+      │
+      ▼
+POST {API_BASE}/files/upload
+  body: { checksum, filename, contentType }
+  header: Authorization: Bearer <Cognito ID token>
+      │
+      ├── 409 Conflict  →  file already exists → show "Duplicate" in queue
+      │                    body: { existingUrl }
+      │
+      └── 200 OK  →  body: { presignedUrl, fileUrl, thumbnailUrl?, tags? }
+                │
+                ▼
+      XHR PUT <presignedUrl>  (Content-Type: file.type)
+        • onprogress fires → progress bar updates in real time
+                │
+                ▼
+      Lambda trigger (S3 event)
+        • ML tagging (species detection)
+        • Thumbnail generation (images: aspect-ratio preserved)
+        • Video sampling (1 frame/sec)
+        • Firestore record written (URLs, tags, checksum)
+```
+
+### Queue states
+
+| State | Meaning |
+|---|---|
+| Pending | File added, not yet uploaded |
+| Uploading | XHR PUT in progress — shows live % bar |
+| Complete | Upload + Lambda processing finished; tags + URLs shown |
+| Duplicate | Checksum matched an existing record — link to existing file shown |
+| Failed | Network or server error — retry button available |
+
+### Key implementation details
+
+- **Deduplication** — SHA-256 is computed in the browser via `crypto.subtle.digest` before the presign request; the Lambda rejects duplicates with HTTP 409.
+- **Progress** — XHR `upload.onprogress` events drive the per-file percentage bar (not a fake timer).
+- **Batch uploads** — multiple files are processed sequentially through a shared queue.
+- **Session expiry** — any 401 response automatically signs the user out and redirects to `/sign-up`.
+- **API endpoint** — `POST /files/upload` (configured via `VITE_API_BASE_URL`).
+
+---
+
 ## Features Implemented
 
 | Feature | Status | Notes |
@@ -373,8 +434,8 @@ Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, 
 | Session persistence on page refresh | ✅ Done | Amplify localStorage |
 | Sign out | ✅ Done | |
 | Protected routes | ✅ Done | Redirects to /sign-up |
-| File upload (drag & drop, queue, progress) | ✅ Done | API wiring pending |
-| SHA-256 checksum for deduplication | ✅ Done | Computed client-side |
+| File upload (drag & drop, queue, progress) | ✅ Done | Fully wired — presign → S3 PUT |
+| SHA-256 checksum for deduplication | ✅ Done | Computed client-side, sent to Lambda |
 | Search by tags + counts | ✅ Done | API wiring pending |
 | Search by species name | ✅ Done | API wiring pending |
 | Search by thumbnail URL | ✅ Done | API wiring pending |

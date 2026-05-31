@@ -16,7 +16,7 @@ import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
 import { uploadService } from '../services/api';
 
-const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'video/avi', 'video/webm'];
+const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'video/mp4', 'video/quicktime', 'video/x-msvideo'];
 const MAX_SIZE_MB = 200;
 
 function formatBytes(bytes) {
@@ -221,7 +221,7 @@ export default function UploadPage() {
                   </p>
                 </div>
                 <p style={{ fontSize: 12, color: '#81756e', margin: 0 }}>
-                  JPEG · PNG · WebP · GIF · MP4 · MOV · AVI · WebM &nbsp;·&nbsp; Max {MAX_SIZE_MB} MB per file
+                  JPEG · PNG · WebP · GIF · MP4 · MOV · AVI &nbsp;·&nbsp; Max {MAX_SIZE_MB} MB per file
                 </p>
               </div>
 
