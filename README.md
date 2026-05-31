@@ -52,13 +52,15 @@ VITE_COGNITO_USER_POOL_ID=ap-southeast-2_XXXXXXXXX
 VITE_COGNITO_CLIENT_ID=XXXXXXXXXXXXXXXXXXXXXXXXXX
 
 # AWS API Gateway base URL — from Ufa
-VITE_API_BASE_URL=https://your-api-gateway-url
+VITE_API_BASE_URL=https://your-api-gateway-url/prod
 
 # GCP Cloud Run base URL — from Jaslin
 VITE_GCP_API_URL=https://your-gcp-cloud-run-url
 ```
 
 > `.env` is gitignored — never commit real credentials. Use `.env.example` as the template.
+>
+> For AWS Amplify Hosting: add these variables under **App → Environment variables** and redeploy.
 
 ---
 
@@ -76,20 +78,18 @@ npm run lint       # Run ESLint
 
 ```
 src/
-├── amplifyConfig.js          # AWS Cognito / Amplify configuration (reads from .env)
-│
 ├── context/
-│   └── AuthContext.jsx       # Global auth state (sign in, sign up, sign out, session)
+│   └── AuthContext.jsx       # Global auth state (sign in, sign up, complete password, sign out)
 │
 ├── components/
-│   ├── ProtectedRoute.jsx    # Blocks unauthenticated access, redirects to /signup
+│   ├── ProtectedRoute.jsx    # Blocks unauthenticated access, redirects to /sign-up
 │   ├── Sidebar.jsx           # Left navigation (authenticated pages)
 │   ├── Footer.jsx            # Shared footer
 │   └── Toast.jsx             # Toast notification system
 │
 ├── pages/
-│   ├── LoginPage.jsx         # /login
-│   ├── SignUpPage.jsx        # /signup
+│   ├── LoginPage.jsx         # /login — sign in + set new password step
+│   ├── SignUpPage.jsx        # /sign-up
 │   ├── SearchPage.jsx        # / (home — all 4 query modes)
 │   ├── ResultsPage.jsx       # /results
 │   ├── UploadPage.jsx        # /upload
@@ -100,7 +100,7 @@ src/
 │   └── api.js                # Central API service layer (all backend calls go here)
 │
 ├── App.jsx                   # Route definitions
-├── main.jsx                  # App entry point
+├── main.jsx                  # App entry point + Amplify configuration
 └── index.css                 # Global styles + Tailwind theme
 ```
 
@@ -110,7 +110,7 @@ src/
 
 | Path | Page | Protected |
 |---|---|---|
-| `/signup` | Sign Up | No |
+| `/sign-up` | Sign Up | No |
 | `/login` | Login | No |
 | `/` | Search / Home | Yes |
 | `/upload` | Upload Files | Yes |
@@ -118,43 +118,156 @@ src/
 | `/manage-tags` | Manage Tags | Yes |
 | `/notifications` | Notifications | Yes |
 
-All protected routes redirect unauthenticated users to `/signup`.
+All protected routes redirect unauthenticated users to `/sign-up`.
 
 ---
 
-## Authentication (AWS Cognito)
+## Authentication — Finalised Flow
 
-Authentication is handled by AWS Cognito (ap-southeast-2) via AWS Amplify v6. Cognito is **live** — no mock auth.
+Authentication uses **AWS Cognito (ap-southeast-2)** via AWS Amplify v6 with admin-created users and forced password change on first login.
 
-### Setup
-
-1. Copy `.env.example` to `.env`
-2. Fill in `VITE_COGNITO_USER_POOL_ID` and `VITE_COGNITO_CLIENT_ID` with values from the AWS Cognito console
-
-`src/amplifyConfig.js` reads these values automatically — no code changes needed.
-
-### Important — App Client must NOT have a client secret
-
-When creating the Cognito app client, select **Single Page Application (SPA)** and make sure **"Generate client secret" is NOT ticked**. Browser-based apps cannot use client secrets.
-
-### Connecting API Gateway to Cognito
-
-API Gateway uses Cognito as a JWT authoriser. Every protected request from the frontend automatically includes:
+### Sign Up (`/sign-up`)
 
 ```
-Authorization: Bearer <cognito-access-token>
+User enters: firstName, lastName, email  (no password)
+      │
+      ▼
+POST /sign-up  →  API Gateway  →  Lambda (ecolabs-signup)
+                                      │
+                                      │  adminCreateUser(username, email,
+                                      │                  given_name, family_name)
+                                      ▼
+                                AWS Cognito
+                                      │
+                                      │  generates temp password
+                                      ▼
+                               Email → user's inbox
+      │
+      ▼
+Frontend shows "Check your email" screen
 ```
 
-This is handled by the `authHeaders()` helper in `src/services/api.js`.
+- Sign-up goes through **API Gateway → Lambda**, not directly to Cognito
+- The Lambda calls `adminCreateUser` — Cognito emails the temporary password automatically
+- `DesiredDeliveryMediums: ['EMAIL']` instructs Cognito to deliver via email
+- Username stored internally as `talent_at_gmail_com` (email alias — user always signs in with email)
 
-**Steps to wire up a new API Gateway endpoint:**
+### First Login — Forced Password Change
 
-1. In API Gateway, create (or confirm) a **JWT Authorizer** using your Cognito User Pool:
-   - Issuer: `https://cognito-idp.ap-southeast-2.amazonaws.com/<your-user-pool-id>`
-   - Audience: your App Client ID
-2. Attach the authorizer to each route that should be protected
-3. Set `VITE_API_BASE_URL` in `.env` to your API Gateway invoke URL (e.g. `https://abc123.execute-api.ap-southeast-2.amazonaws.com/prod`)
-4. In `src/services/api.js`, replace the `delay()` simulations with real `fetch` calls using `await authHeaders()`
+```
+User enters: email + temporary password
+      │
+      ▼
+Amplify signIn()  ──────────────────────►  Cognito
+                  ◄── NEW_PASSWORD_REQUIRED ┘
+      │
+      ▼
+Frontend shows "Set New Password" form
+Password must contain:
+  • At least 8 characters
+  • At least 1 uppercase letter
+  • At least 1 lowercase letter
+  • At least 1 number
+  • At least 1 special character
+      │
+      ▼
+Amplify confirmSignIn(newPassword)  ─────►  Cognito
+                          ◄── JWT issued ──┘
+      │
+      ▼
+JWT stored in localStorage by Amplify
+User redirected to app (/)
+```
+
+### Returning Login
+
+```
+User enters: email + password
+      │
+      ▼
+Amplify signIn()  ──────────────────────►  Cognito
+                          ◄── JWT issued ──┘
+      │
+      ▼
+JWT stored in localStorage by Amplify
+User redirected to app (/)
+```
+
+### Session Restore (page refresh)
+
+```
+App loads → AuthContext useEffect fires
+      │
+      ▼
+Amplify fetchAuthSession()
+      │
+      ├── JWT valid   →  user restored, app loads normally
+      └── no JWT / expired  →  redirect to /sign-up
+```
+
+### Protected API Calls
+
+```
+authHeaders()  reads JWT from Amplify session
+      │
+      ▼
+fetch(url, { Authorization: Bearer <JWT> })
+      │
+      ▼
+API Gateway — Cognito JWT Authorizer validates token
+      │
+      ├── valid    →  Lambda runs  →  response
+      └── invalid  →  401 Unauthorized (blocked before Lambda)
+```
+
+- `authHeaders()` in `api.js` handles token injection automatically
+- All protected routes use `await authHeaders()` — no manual token management needed
+
+### Protected Routes (React Router)
+
+```
+User navigates to /, /upload, /results, /manage-tags, /notifications
+      │
+      ▼
+ProtectedRoute checks isAuthenticated
+      │
+      ├── true   →  page renders
+      └── false  →  redirect to /sign-up
+```
+
+### Sign Out
+
+```
+User clicks Sign Out
+      │
+      ▼
+Amplify signOut()  →  clears localStorage tokens
+      │
+      ▼
+user = null  →  ProtectedRoute redirects to /sign-up
+```
+
+### Username Convention
+
+| Field | Value | Used for |
+|---|---|---|
+| Email | `talent@gmail.com` | What the user types to sign in |
+| Username | `talent_at_gmail_com` | Internal Cognito identifier |
+
+Cognito resolves the email alias to the username automatically — users never see or need the internal username.
+
+### Cognito Setup Summary
+
+| Setting | Value |
+|---|---|
+| Region | ap-southeast-2 |
+| App client type | Single Page Application (no client secret) |
+| Sign-in method | Email alias |
+| User creation | Admin only (`adminCreateUser` via Lambda) |
+| Self-registration | Disabled |
+| Email provider | Send email with Cognito |
+| Password policy | Min 8 chars, uppercase, lowercase, number, special char |
+| First login | Forced password change (`NEW_PASSWORD_REQUIRED`) |
 
 ---
 
@@ -163,26 +276,32 @@ This is handled by the `authHeaders()` helper in `src/services/api.js`.
 ```
 Browser (React SPA)
   │
-  ├── sign-up / login ──► AWS Cognito (ap-southeast-2)
-  │                          JWT issuer / user pool
+  ├── sign-up ──► API Gateway ──► Lambda (ecolabs-signup) ──► adminCreateUser
+  │                                                               │
+  │                                                         AWS Cognito
+  │                                                               │ temp password email
+  │                                                               ▼
+  │                                                          User inbox
   │
-  └── JWT + request ──────► API Gateway (REST · Cognito JWT authoriser)
-                                │
-                     ┌──────────┼──────────────┐
-                     ▼          ▼               ▼
-              Upload handler  Query Lambda   Tag mgmt Lambda
-              (checksum·S3)  (search·delete) (bulk add/remove)
-                     │
-                ┌────┴────┐
-                ▼         ▼
-           Amazon S3   DynamoDB        Amazon SNS
-           (files·     (URLs·tags·     (tag topics·
-           thumbnails) checksums)      email alerts)
-                              │
-                    Cognito JWT forwarded
-                              ▼
-                     GCP (australia-southeast1)
-                     Cloud Run · Cloud Functions · Pub/Sub
+  ├── login / set password ──► Amplify ──► Cognito directly (no API Gateway)
+  │
+  └── JWT + request ──► API Gateway (Cognito JWT authoriser)
+                            │
+               ┌────────────┼───────────────┐
+               ▼            ▼               ▼
+        Upload handler  Query Lambda   Tag mgmt Lambda
+        (checksum·S3)  (search·delete) (bulk add/remove)
+               │
+          ┌────┴────┐
+          ▼         ▼
+     Amazon S3   DynamoDB        Amazon SNS
+     (files·     (URLs·tags·     (tag topics·
+     thumbnails) checksums)      email alerts)
+                        │
+              Cognito JWT forwarded
+                        ▼
+               GCP (australia-southeast1)
+               Cloud Run · Cloud Functions · Pub/Sub
 ```
 
 ---
@@ -193,7 +312,7 @@ All API calls are centralised in **`src/services/api.js`**. Each service has cle
 
 ### How to integrate
 
-1. Set your API base URL in `.env`
+1. Set your API base URL in `.env` (include the stage, e.g. `/prod`)
 2. Find the relevant service in `api.js`
 3. Replace the `delay()` simulation with a real `fetch` call using `await authHeaders()`
 
@@ -226,17 +345,34 @@ Authorization: Bearer <cognito-access-token>
 
 Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, attach a Cognito JWT Authorizer — it validates the token automatically before invoking your Lambda.
 
+### API routes that need to be created
+
+| Method | Path | Lambda | Auth required |
+|---|---|---|---|
+| `POST` | `/sign-up` | ecolabs-signup | No |
+| `POST` | `/upload/presign` | upload-handler | Yes |
+| `POST` | `/query/tags` | query-lambda | Yes |
+| `GET` | `/query/species` | query-lambda | Yes |
+| `GET` | `/query/thumbnail` | query-lambda | Yes |
+| `POST` | `/query/file` | query-lambda | Yes |
+| `POST` | `/tags` | tag-mgmt-lambda | Yes |
+| `DELETE` | `/files` | tag-mgmt-lambda | Yes |
+| `POST` | `/notifications/subscribe` | notify-lambda | Yes |
+| `DELETE` | `/notifications/subscribe` | notify-lambda | Yes |
+
 ---
 
 ## Features Implemented
 
 | Feature | Status | Notes |
 |---|---|---|
-| Sign up (email, first name, last name, password) | ✅ Done | Cognito live |
-| Login | ✅ Done | Cognito live |
-| Session persistence on page refresh | ✅ Done | |
+| Sign up (first name, last name, email) | ✅ Done | Via Lambda → adminCreateUser |
+| Temp password email on sign-up | ✅ Done | Cognito sends automatically |
+| First login forced password change | ✅ Done | NEW_PASSWORD_REQUIRED flow |
+| Returning login | ✅ Done | Cognito live |
+| Session persistence on page refresh | ✅ Done | Amplify localStorage |
 | Sign out | ✅ Done | |
-| Protected routes | ✅ Done | Redirects to /signup |
+| Protected routes | ✅ Done | Redirects to /sign-up |
 | File upload (drag & drop, queue, progress) | ✅ Done | API wiring pending |
 | SHA-256 checksum for deduplication | ✅ Done | Computed client-side |
 | Search by tags + counts | ✅ Done | API wiring pending |

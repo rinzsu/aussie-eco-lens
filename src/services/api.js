@@ -32,7 +32,7 @@ const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
 async function getToken() {
   try {
     const session = await fetchAuthSession();
-    return session.tokens?.accessToken?.toString() ?? null;
+    return session.tokens?.idToken?.toString() ?? null;
   } catch {
     return null;
   }
