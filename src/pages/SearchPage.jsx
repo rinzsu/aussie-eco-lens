@@ -103,6 +103,16 @@ export default function SearchPage() {
           break;
         case 'thumbnail':
           result = await queryService.searchByThumbnailUrl(query.trim());
+          if (result.success && result.data?.fileUrl) {
+            toast.update(tid, 'success', 'Full-size image found!');
+            setSearching(false);
+            window.open(result.data.fileUrl, '_blank');
+            return;
+          } else if (result.success && !result.data?.fileUrl) {
+            toast.update(tid, 'error', 'No matching file found for that thumbnail URL.');
+            setSearching(false);
+            return;
+          }
           break;
         case 'file':
           result = await queryService.searchByFile(queryFile);

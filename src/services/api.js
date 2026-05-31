@@ -317,9 +317,21 @@ export const queryService = {
    * Lookup the full-size image from a thumbnail URL.
    */
   async searchByThumbnailUrl(thumbnailUrl) {
-    await delay(600);
-    // TODO: GET /query/thumbnail?url={thumbnailUrl}
-    return { success: true, data: { fileUrl: thumbnailUrl.replace('/thumbnails/', '/') } };
+    const base = apiBaseUrl();
+    try {
+      const res = await apiFetch(
+        `${base}/files/resolve?thumbnail=${encodeURIComponent(thumbnailUrl)}`
+      );
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: { fileUrl: body.fileUrl } };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Query failed.' };
+    }
   },
 
   /**
