@@ -19,8 +19,21 @@ chmod +x lambda/thumbnail/build.sh
 ./lambda/thumbnail/build.sh
 ```
 
-Produces `lambda/thumbnail/thumbnail_lambda.zip` (gitignored). Upload in AWS Console:
-**Lambda → ecolens-thumbnail → Code → Upload from .zip**.
+Produces `lambda/thumbnail/thumbnail_lambda.zip` (gitignored, usually **~60–70 MB**).
+
+### Upload limit (important)
+
+Lambda **direct .zip upload** in the console is capped at **50 MB**. OpenCV + NumPy exceeds that.
+
+**Use S3 upload instead:**
+
+1. **S3** → `ecolens-upload` → **Upload** → select `thumbnail_lambda.zip`
+2. Copy the object URL or key, e.g. `s3://ecolens-upload/deploy/thumbnail_lambda.zip`
+3. **Lambda** → `ecolens-thumbnail` → **Code** → **Upload from** → **Amazon S3 location**
+4. Paste: `s3://ecolens-upload/deploy/thumbnail_lambda.zip` (your key path)
+5. **Save**
+
+(Unzipped deployment limit is 250 MB — this zip is fine.)
 
 Handler: `lambda_function.lambda_handler`  
 Runtime: Python 3.12, x86_64, 1024 MB, 60 s timeout.
