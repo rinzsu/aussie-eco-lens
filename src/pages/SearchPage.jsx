@@ -82,7 +82,7 @@ export default function SearchPage() {
     }
 
     setSearching(true);
-    const tid = toast.loading('Searching…');
+    const tid = toast.loading(mode === 'file' ? 'Running ML identification…' : 'Searching…');
 
     let result;
     try {
@@ -126,7 +126,13 @@ export default function SearchPage() {
         toast.update(tid, 'success', `Search complete — ${count} result${count !== 1 ? 's' : ''} found.`);
         setResults(result.data);
         // Navigate to results page, passing data via state
-        navigate('/results', { state: { results: result.data, query, mode } });
+        navigate('/results', {
+          state: {
+            results: result.data,
+            query: mode === 'file' ? (queryFile?.name ?? 'uploaded file') : query,
+            mode,
+          },
+        });
       } else {
         toast.update(tid, 'error', result.error ?? 'Search failed. Please try again.');
       }
@@ -209,7 +215,7 @@ export default function SearchPage() {
                 {mode === 'file' ? (
                   <div>
                     <input ref={fileRef} type="file" style={{ display: 'none' }}
-                      accept="image/jpeg,image/png,image/webp,video/mp4"
+                      accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
                       onChange={handleFileChange} />
                     <div
                       onClick={() => fileRef.current?.click()}
