@@ -12,10 +12,16 @@ S3 event → OpenCV thumbnail → `thumbnails/{checksum}/{filename}` → Firesto
 
 ## Build deployment zip
 
-From repo root:
+**Use Docker** (fixes `numpy` / `cv2` import errors from Mac-built zips):
 
 ```bash
-chmod +x lambda/thumbnail/build.sh
+chmod +x lambda/thumbnail/build-docker.sh
+./lambda/thumbnail/build-docker.sh
+```
+
+Fallback (may break on Apple Silicon):
+
+```bash
 ./lambda/thumbnail/build.sh
 ```
 
@@ -36,7 +42,15 @@ Lambda **direct .zip upload** in the console is capped at **50 MB**. OpenCV + Nu
 (Unzipped deployment limit is 250 MB — this zip is fine.)
 
 Handler: `lambda_function.lambda_handler`  
-Runtime: Python 3.12, x86_64, 1024 MB, 60 s timeout.
+Runtime: **Python 3.14**, **x86_64**, **1024 MB**, **60 s** timeout (must match `build-docker.sh`).
+
+### Troubleshooting
+
+| Error | Fix |
+|-------|-----|
+| `Error importing numpy` / `OpenCV bindings requires numpy` | Runtime must be **Python 3.14** (same as zip). **Architecture = x86_64**. Rebuild `./build-docker.sh`, redeploy from S3. |
+| `Task timed out after 1.06 seconds` | **Configuration → General** → Timeout **1 min**, Memory **1024 MB** |
+| Zip > 50 MB | Deploy via **S3 location**, not direct console upload |
 
 ## IAM
 

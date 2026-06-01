@@ -6,17 +6,16 @@ cd "$(dirname "$0")"
 rm -rf package thumbnail_lambda.zip
 mkdir -p package
 
-echo "Installing dependencies for Lambda (manylinux x86_64)..."
+echo "Installing dependencies for Lambda (manylinux x86_64, Python 3.14)..."
 if ! pip3 install \
   opencv-python-headless numpy rsa pyasn1 \
   -t package \
   --platform manylinux2014_x86_64 \
   --only-binary=:all: \
-  --python-version 3.12; then
+  --python-version 3.14; then
   echo ""
   echo "pip failed (common on Apple Silicon). Use Docker:"
-  echo "  docker run --rm -v \"\$PWD\":/var/task -w /var/task public.ecr.aws/lambda/python:3.12 \\"
-  echo "    pip install opencv-python-headless numpy rsa pyasn1 -t package --only-binary=:all:"
+  echo "  ./build-docker.sh"
   exit 1
 fi
 
