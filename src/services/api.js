@@ -313,10 +313,8 @@ export const queryService = {
       return { success: false, error: 'API is not configured. Set VITE_API_BASE_URL in .env.' };
     }
     try {
-      const res = await apiFetch(`${base}/files/search/tags`, {
-        method: 'POST',
-        body: JSON.stringify({ tags: { [species]: 1 } }),
-      });
+      const url = `${base}/files/search/species?species=${encodeURIComponent(species)}`;
+      const res = await apiFetch(url, { method: 'GET' });
       if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
