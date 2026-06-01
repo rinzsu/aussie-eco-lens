@@ -2,4 +2,6 @@ node_modules/
 dist/
 .env
 .DS_Store
-.claude/
+ecolabs-be/
+lambda/thumbnail/package/
+lambda/thumbnail/thumbnail_lambda.zip
