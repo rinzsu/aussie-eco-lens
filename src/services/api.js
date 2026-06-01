@@ -303,13 +303,30 @@ export const queryService = {
   },
 
   /**
-   * Search by species name (no count): { "dingo" }
+   * Search by species name (no count): "dingo"
    * Returns all files containing at least one of that species.
+   * Backend: POST /files/search/tags { tags: { "<species>": 1 } }
    */
   async searchBySpecies(species) {
-    await delay(1000);
-    // TODO (Ufa): GET /query/species?name={species}
-    return { success: true, data: [] };
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    if (!base || !/^https?:\/\//i.test(base)) {
+      return { success: false, error: 'API is not configured. Set VITE_API_BASE_URL in .env.' };
+    }
+    try {
+      const res = await apiFetch(`${base}/files/search/tags`, {
+        method: 'POST',
+        body: JSON.stringify({ tags: { [species]: 1 } }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `Search failed (HTTP ${res.status}).` };
+      }
+      const body = await res.json();
+      return { success: true, data: body.results ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Search failed.' };
+    }
   },
 
   /**
