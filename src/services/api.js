@@ -378,16 +378,47 @@ export const tagService = {
 // NOTIFICATION SERVICE  (Talent — AWS SNS / Jaslin — GCP equivalent)
 // ─────────────────────────────────────────────────────────────────────────────
 export const notifyService = {
-  async subscribe(email, species) {
-    await delay(700);
-    // TODO (Talent/Jaslin): POST /notifications/subscribe  body: { email, species }
-    return { success: true };
+  async subscribe(email, tags) {
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    if (!base || !/^https?:\/\//i.test(base)) {
+      return { success: false, error: 'API is not configured. Set VITE_API_BASE_URL in .env.' };
+    }
+    try {
+      const res = await apiFetch(`${base}/notifications/subscribe`, {
+        method: 'POST',
+        body: JSON.stringify({ email, tags: Array.isArray(tags) ? tags : [tags] }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `Subscribe failed (HTTP ${res.status}).` };
+      }
+      const body = await res.json();
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Subscribe failed.' };
+    }
   },
 
-  async unsubscribe(email, species) {
-    await delay(700);
-    // TODO (Talent/Jaslin): DELETE /notifications/subscribe  body: { email, species }
-    return { success: true };
+  async unsubscribe(subscriptionArn) {
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    if (!base || !/^https?:\/\//i.test(base)) {
+      return { success: false, error: 'API is not configured. Set VITE_API_BASE_URL in .env.' };
+    }
+    try {
+      const res = await apiFetch(`${base}/notifications/unsubscribe`, {
+        method: 'DELETE',
+        body: JSON.stringify({ subscriptionArn }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `Unsubscribe failed (HTTP ${res.status}).` };
+      }
+      return { success: true };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Unsubscribe failed.' };
+    }
   },
 };
 

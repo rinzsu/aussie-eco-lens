@@ -24,11 +24,6 @@ const SPECIES_LIST = [
   'Echidna (Tachyglossus aculeatus)',
 ];
 
-const INITIAL_SUBSCRIPTIONS = [
-  { id: 1, name: 'Koala', sci: 'Phascolarctos cinereus', status: 'Vulnerable', time: '2 days ago', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCqev5VaT5D6pVv8xlC6IbypL3dF1x9i3IPcTjf8ebt8s3UzdOVP57MyUSGwTXvkisbrgpKE7wHeZNwafl3ui2nSvOpLFeBipPPT47VTMnI3mDhzX5f66Uxo2ch1mtcryq1U_rUgiSMN1-F0QRhxpU-XQM2FcEfK0meklVsontS8JmQ_vs82F_ivkKM3cB1rfvgt1NNxdJMSbkj6UEt92f8FvGvF19aY2t70rjc2Fk3kMgeKBJ6L3VhniU6fdJZwGmfbfzymIjLB2s' },
-  { id: 2, name: 'Tasmanian Devil', sci: 'Sarcophilus harrisii', status: 'Endangered', time: '5 hours ago', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDSwDKY0TpYyrV_75ujuB3ZOwjplyg_xlpqBj7BPYeUUq4NcUTI916vv_fLzJA1qbplA6uMvVF6Fo2jVz8XAEFwWT__ztIMT1smYm-y2FsAkYQ36W50G_hf6UpsDeg6BYhnBxjJaThvXf9h3GtB1qMyuhCCdlSTqPVbKhQpx4DOa5H3xr3m9ZOp_1--hZRH-Oefqbs3bTJWrd1YWX1G3uSGIsnOOpYI6RjegDZMpG2IXJfOcK3zzlFjehnGo9HvmLqtJ5UzQzigmXc' },
-  { id: 3, name: 'Platypus', sci: 'Ornithorhynchus anatinus', status: 'Stable', time: '1 week ago', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuC7SxXREKuSR4j8iMwIyuMxriBu32pj2qi_UVxVbKCfnIk4dEUnUz90tA1CE8YUdmdpDiNWoUN3gFoMW8MwfRxHKxwrLSp_sFNKDMCbN3YqCMJ-gYzNihQmkZjh5jLGgMCUvLira7g_wiskWoN4GrurnU2lrLm5atCPNPVG_thBhLjXmlMk7J4kWh3Yl5axw7eONjyiFA-fnWuhROw7VFXeh3S4hUAu_oxRtXyTWQ1KadLmgHUSSfL9_x7GiOylJHoGKGin7iDH4cE' },
-];
 
 function statusStyle(status) {
   if (status === 'Endangered') return { backgroundColor: '#ffdad6', color: '#93000a' };
@@ -40,7 +35,7 @@ export default function NotificationsPage() {
   const { toast }  = useToast();
   const { user }   = useAuth();
 
-  const [subscriptions, setSubscriptions] = useState(INITIAL_SUBSCRIPTIONS);
+  const [subscriptions, setSubscriptions] = useState([]);
   const [species,  setSpecies]  = useState(SPECIES_LIST[0]);
   const [email,    setEmail]    = useState(user?.email ?? '');
   const [emailErr, setEmailErr] = useState('');
@@ -68,6 +63,7 @@ export default function NotificationsPage() {
     setSubbing(false);
 
     if (result.success) {
+      const subscriptionArn = result.data?.subscriptionArns?.[speciesName] ?? null;
       setSubscriptions(prev => [...prev, {
         id: Date.now(),
         name: speciesName,
@@ -75,8 +71,9 @@ export default function NotificationsPage() {
         status: 'Active',
         time: 'just now',
         img: 'https://images.unsplash.com/photo-1564349683136-77e08dba1ef3?w=400&fit=crop',
+        subscriptionArn,
       }]);
-      toast.update(tid, 'success', `You'll now receive email alerts when ${speciesName} observations are added!`);
+      toast.update(tid, 'success', `Check your email to confirm the ${speciesName} alert subscription!`);
     } else {
       toast.update(tid, 'error', result.error ?? 'Subscription failed. Please try again.');
     }
@@ -85,7 +82,7 @@ export default function NotificationsPage() {
   const handleUnsubscribe = async (sub) => {
     setUnsubIds(p => new Set(p).add(sub.id));
     const tid = toast.loading(`Unsubscribing from ${sub.name}…`);
-    const result = await notifyService.unsubscribe(email || user?.email || '', sub.name);
+    const result = await notifyService.unsubscribe(sub.subscriptionArn);
 
     if (result.success) {
       setSubscriptions(prev => prev.filter(s => s.id !== sub.id));
