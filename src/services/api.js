@@ -63,6 +63,22 @@ async function apiFetch(url, options = {}) {
   return response;
 }
 
+/** Multipart upload — do not set Content-Type (browser sets boundary). */
+async function apiFetchMultipart(url, formData) {
+  const headers = await authHeaders();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...headers },
+    body: formData,
+  });
+  if (response.status === 401) {
+    await cognitoSignOut().catch(() => {});
+    window.location.href = '/signup';
+    return null;
+  }
+  return response;
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // AUTH SERVICE  — AWS Cognito via Amplify v6
 // ─────────────────────────────────────────────────────────────────────────────
@@ -344,12 +360,23 @@ export const queryService = {
 
   /**
    * Upload a file for query-only identification (NOT stored in DB).
-   * Discovers tags in the file, then finds matching DB records.
+   * P3-05 — POST /files/search/by-file (multipart). ML infers tags, then AND-search Firestore.
    */
   async searchByFile(file) {
-    await delay(1500);
-    // TODO: POST /query/file  multipart, ephemeral
-    return { success: true, data: [] };
+    const base = apiBaseUrl();
+    const form = new FormData();
+    form.append('file', file, file.name);
+    try {
+      const res = await apiFetchMultipart(`${base}/files/search/by-file`, form);
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      return { success: true, data: body.results ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Search by file failed.' };
+    }
   },
 };
 

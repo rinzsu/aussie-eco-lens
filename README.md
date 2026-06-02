@@ -266,7 +266,7 @@ Each document contains:
 | Search by tags + counts | ✅ UI Done | Waiting for Query Lambda (Ufa) |
 | Search by species name | ✅ UI Done | Waiting for Query Lambda (Ufa) |
 | Search by thumbnail URL | ✅ UI Done | Waiting for Query Lambda (Ufa) |
-| Search by file (query only, not stored) | ✅ UI Done | Waiting for Query Lambda (Ufa) |
+| Search by file (query only, not stored) | ✅ FE + BE code | Deploy Lambda + Cloud Run `ML_INFER_URL` |
 | View thumbnail results, click for full size | ✅ UI Done | |
 | Bulk add / remove tags | ✅ UI Done | Waiting for Tag Mgmt Lambda (Ufa) |
 | Delete files | ✅ UI Done | Waiting for Delete Lambda (Ufa) |
