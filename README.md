@@ -54,7 +54,7 @@ VITE_COGNITO_CLIENT_ID=76aks8uho2fcejc6a3p3k7iusf
 # AWS API Gateway base URL — set up by Talent
 VITE_API_BASE_URL=https://5lsi8lw8ni.execute-api.ap-southeast-2.amazonaws.com/prod
 
-# GCP Cloud Run base URL — set up by Jaslin (fill in when ready)
+# Optional external ML endpoint (currently not used in deployed flow)
 VITE_GCP_API_URL=
 ```
 
@@ -171,10 +171,11 @@ Browser (React SPA)
            (files·     (URLs·tags·checksums)       (email alerts)
            thumbnails)
                               │
-                    Cognito JWT forwarded
+                    S3 ObjectCreated (uploads/)
                               ▼
-                     GCP (australia-southeast1)
-                     Cloud Run (ML species detection)
+                 EventBridge rule → AWS Lambda (ecolens-ml)
+                 (model in S3 via LAMBDA_MODEL_PATH)
+                              ▼
                      Firebase Firestore (database)
 ```
 
@@ -189,11 +190,12 @@ Browser (React SPA)
 | S3 Bucket (`ecolens-upload`) | AWS | ✅ Live |
 | Upload Lambda (`ecolens-upload`) | AWS | ✅ Live |
 | Firebase Firestore (`ecolens` db) | GCP | ✅ Live |
-| Query Lambda | AWS | ⏳ Pending |
+| Query Lambda (`ecolens-search-by-file`) | AWS | ✅ Live |
 | Tag Mgmt Lambda | AWS | ⏳ Pending |
 | Delete Lambda | AWS | ⏳ Pending |
 | Notify Lambda + SNS | AWS | ⏳ Pending |
-| Cloud Run (ML model) | GCP | ⏳ Pending |
+| ML Tagging Lambda (`ecolens-ml`, container image) | AWS | ✅ Live |
+| EventBridge trigger (`uploads/` → `ecolens-ml`) | AWS | ✅ Live |
 
 ---
 
@@ -213,7 +215,7 @@ All API calls are centralised in **`src/services/api.js`**. Each service has cle
 |---|---|---|
 | `authService` | `api.js` | ✅ Live |
 | `uploadService` | `api.js` | ✅ Live |
-| `queryService` | `api.js` | ⏳ Pending |
+| `queryService` | `api.js` | ✅ Partially Live |
 | `tagService` | `api.js` | ⏳ Pending |
 | `notifyService` | `api.js` | ⏳ Pending |
 
@@ -234,7 +236,7 @@ Every protected API request needs the Cognito **ID token** attached as a header.
 Authorization: Bearer <cognito-id-token>
 ```
 
-Your Lambda / Cloud Run endpoint needs to validate this token. For API Gateway, attach a Cognito Authorizer — it validates the token automatically before invoking your Lambda.
+Your API Gateway endpoint uses a Cognito Authorizer — it validates the token before invoking Lambda.
 
 ### Firestore structure
 
@@ -263,10 +265,10 @@ Each document contains:
 | File upload (drag & drop, queue, progress) | ✅ Live | S3 + Firebase working |
 | SHA-256 checksum for deduplication | ✅ Done | Computed client-side |
 | Duplicate file detection (409) | ✅ Live | Firebase checksum check working |
-| Search by tags + counts | ✅ UI Done | Waiting for Query Lambda (Ufa) |
-| Search by species name | ✅ UI Done | Waiting for Query Lambda (Ufa) |
-| Search by thumbnail URL | ✅ UI Done | Waiting for Query Lambda (Ufa) |
-| Search by file (query only, not stored) | ✅ FE + BE code | Deploy Lambda + Cloud Run `ML_INFER_URL` |
+| Search by tags + counts | ✅ UI Done | Query Lambda for this mode still pending |
+| Search by species name | ✅ UI Done | Query Lambda for this mode still pending |
+| Search by thumbnail URL | ✅ UI Done | Query Lambda for this mode still pending |
+| Search by file (query only, not stored) | ✅ Live | `POST /files/search/by-file` via `ecolens-search-by-file` + `ecolens-ml` (includes temp S3 fallback for larger files) |
 | View thumbnail results, click for full size | ✅ UI Done | |
 | Bulk add / remove tags | ✅ UI Done | Waiting for Tag Mgmt Lambda (Ufa) |
 | Delete files | ✅ UI Done | Waiting for Delete Lambda (Ufa) |
