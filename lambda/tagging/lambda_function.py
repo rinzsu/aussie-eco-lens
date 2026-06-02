@@ -11,6 +11,7 @@ Environment variables:
   GCP_PROJECT_ID         — GCP project ID
   FIRESTORE_CREDENTIALS  — service account JSON
   REKOGNITION_MODEL_ARN  — optional; if set, uses Rekognition Custom Labels model
+  SNS_TOPIC_ARN          — optional; if set, publishes species alerts to this SNS topic
 """
 
 import base64
@@ -35,7 +36,9 @@ VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.webm', '.mkv', '.qt'}
 
 s3 = boto3.client('s3', region_name=REGION)
 rekognition = boto3.client('rekognition', region_name=REGION)
+sns = boto3.client('sns', region_name=REGION)
 BUCKET = os.environ.get('S3_BUCKET', 'ecolens-upload')
+SNS_TOPIC_ARN = os.environ.get('SNS_TOPIC_ARN', '').strip()
 
 
 # ── Firestore auth (same JWT approach as upload + thumbnail Lambdas) ──────────
@@ -90,19 +93,26 @@ def get_access_token():
 
 # ── Firestore write ───────────────────────────────────────────────────────────
 
-def firestore_patch_tags(project_id, checksum, tags, token):
+def firestore_patch_tags(project_id, checksum, tags, token, file_type, file_url, thumbnail_url):
     url = (
         'https://firestore.googleapis.com/v1/projects/'
         + project_id
         + '/databases/ecolens/documents/files/'
         + checksum
-        + '?updateMask.fieldPaths=tags&updateMask.fieldPaths=status'
+        + '?updateMask.fieldPaths=tags'
+        + '&updateMask.fieldPaths=status'
+        + '&updateMask.fieldPaths=fileType'
+        + '&updateMask.fieldPaths=fileUrl'
+        + '&updateMask.fieldPaths=thumbnailUrl'
     )
     tag_fields = {k: {'integerValue': str(v)} for k, v in tags.items()}
     body = {
         'fields': {
-            'tags':   {'mapValue': {'fields': tag_fields}},
-            'status': {'stringValue': 'tagged'},
+            'tags':         {'mapValue': {'fields': tag_fields}},
+            'status':       {'stringValue': 'tagged'},
+            'fileType':     {'stringValue': file_type},
+            'fileUrl':      {'stringValue': file_url},
+            'thumbnailUrl': {'stringValue': thumbnail_url},
         }
     }
     req = urllib.request.Request(
@@ -233,6 +243,33 @@ def extract_and_tag_video(bucket, key):
         return aggregated
 
 
+# ── SNS publish ───────────────────────────────────────────────────────────────
+
+def publish_sns_alerts(tags):
+    if not SNS_TOPIC_ARN:
+        return
+    for species in tags:
+        try:
+            sns.publish(
+                TopicArn=SNS_TOPIC_ARN,
+                Subject=f'Species detected: {species}',
+                Message=f'Species "{species}" was detected in a newly uploaded file.',
+                MessageAttributes={
+                    'species': {
+                        'DataType': 'String',
+                        'StringValue': species,
+                    }
+                },
+            )
+            print('sns alert published for species:', species)
+        except Exception as err:
+            print('sns publish failed for', species, str(err))
+
+
+def public_s3_url(bucket, key):
+    return f'https://{bucket}.s3.{REGION}.amazonaws.com/{key}'
+
+
 # ── Main processing ───────────────────────────────────────────────────────────
 
 def process_object(bucket, key):
@@ -248,19 +285,26 @@ def process_object(bucket, key):
     checksum, filename = parsed
 
     if is_video_key(key):
+        file_type = 'video'
         tags = extract_and_tag_video(bucket, key)
     elif is_image_key(key):
+        file_type = 'image'
         tags = detect_labels_s3(bucket, key)
     else:
         print('skip: unsupported file type', key)
         return {'skipped': True, 'reason': 'unsupported type'}
 
+    file_url = public_s3_url(bucket, key)
+    thumbnail_url = public_s3_url(bucket, THUMB_PREFIX + checksum + '/' + filename)
+
     project_id = os.environ['GCP_PROJECT_ID']
     token = get_access_token()
-    firestore_patch_tags(project_id, checksum, tags, token)
+    firestore_patch_tags(project_id, checksum, tags, token, file_type, file_url, thumbnail_url)
     print('tags saved to firestore:', checksum, tags)
 
-    return {'checksum': checksum, 'sourceKey': key, 'tags': tags}
+    publish_sns_alerts(tags)
+
+    return {'checksum': checksum, 'sourceKey': key, 'fileType': file_type, 'tags': tags}
 
 
 def parse_event(event):
