@@ -123,6 +123,24 @@ def parse_multipart_file(event):
     raise ValueError('No file field in multipart body (expected name=file)')
 
 
+def parse_json_body(event):
+    try:
+        return json.loads(event.get('body') or '{}')
+    except Exception:
+        raise ValueError('Invalid JSON body')
+
+
+def create_temp_upload_presign(filename, content_type):
+    safe_name = re.sub(r'[^\w.\-]', '_', filename or 'query.bin')
+    key = TEMP_PREFIX + uuid.uuid4().hex + '/' + safe_name
+    url = s3.generate_presigned_url(
+        'put_object',
+        Params={'Bucket': BUCKET, 'Key': key, 'ContentType': content_type},
+        ExpiresIn=600,
+    )
+    return key, url
+
+
 def infer_tags_ml_lambda(content_type, temp_s3_key):
     ml_lambda = (os.environ.get('ML_LAMBDA_NAME') or 'ecolens-ml').strip()
     if not ml_lambda:
@@ -225,6 +243,63 @@ def matches_tag_query(doc_tags, required):
 def lambda_handler(event, context):
     if event.get('httpMethod') == 'OPTIONS':
         return cors_response(200, {})
+
+    req_content_type = (get_header(event, 'content-type') or '').lower()
+
+    # Mode A: initialize presigned upload for large query files
+    if 'application/json' in req_content_type:
+        body = parse_json_body(event)
+        if body.get('initUpload'):
+            filename = str(body.get('filename') or '').strip()
+            content_type = str(body.get('contentType') or '').strip()
+            if not filename or not content_type:
+                return cors_response(400, {'error': 'filename and contentType are required'})
+            if content_type not in ALLOWED_TYPES:
+                return cors_response(400, {'error': 'Unsupported file type: ' + content_type})
+            key, presigned_url = create_temp_upload_presign(filename, content_type)
+            return cors_response(200, {
+                'uploadMode': 's3',
+                'queryS3Key': key,
+                'presignedUrl': presigned_url,
+            })
+
+        # Mode B: infer/search from existing temp S3 key
+        query_key = str(body.get('queryS3Key') or '').strip()
+        content_type = str(body.get('contentType') or '').strip()
+        if query_key:
+            if not query_key.startswith(TEMP_PREFIX):
+                return cors_response(400, {'error': 'queryS3Key must be under query-temp/'})
+            if not content_type:
+                return cors_response(400, {'error': 'contentType is required with queryS3Key'})
+            if content_type not in ALLOWED_TYPES:
+                return cors_response(400, {'error': 'Unsupported file type: ' + content_type})
+            try:
+                required_tags = infer_tags_ml_lambda(content_type, query_key)
+            except Exception as e:
+                return cors_response(502, {'error': 'ML inference failed: ' + str(e)})
+            finally:
+                try:
+                    s3.delete_object(Bucket=BUCKET, Key=query_key)
+                except Exception:
+                    pass
+
+            project_id = os.environ['GCP_PROJECT_ID']
+            token = get_access_token()
+            raw = firestore_list_files(project_id, token)
+            results = []
+            for row in raw:
+                doc = row.get('document')
+                if not doc:
+                    continue
+                parsed = document_to_result(doc)
+                if not parsed['fileUrl']:
+                    continue
+                if matches_tag_query(parsed.get('tags') or {}, required_tags):
+                    results.append(parsed)
+            return cors_response(200, {
+                'detectedTags': required_tags,
+                'results': results,
+            })
 
     temp_key = None
     try:

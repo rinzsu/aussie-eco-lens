@@ -5,9 +5,14 @@ Query-only upload: AWS ML Lambda extracts species tags → search Firestore → 
 ## Flow
 
 ```
-FE multipart file → API Gateway → this Lambda
+Small file path:
+  FE multipart file → API Gateway → this Lambda
   → temp S3 query-temp/{uuid}/file (deleted after infer)
   → invoke AWS Lambda `ML_LAMBDA_NAME` (default: `ecolens-ml`) with test payload
+Large file path:
+  FE asks initUpload → get presignedUrl + queryS3Key
+  FE PUT file to query-temp/ directly
+  FE calls by-file with queryS3Key → Lambda invokes ML and then deletes temp object
   → Firestore AND search on detected tags
   → { detectedTags, results: [{ fileUrl, thumbnailUrl, filename, tags }] }
 ```
@@ -57,3 +62,5 @@ IAM:
 ## Frontend
 
 `queryService.searchByFile(file)` in `api.js` — already wired from SearchPage.
+
+Large files are supported via presigned temp S3 upload fallback to avoid API Gateway multipart size limits.

@@ -333,7 +333,7 @@ export default function SearchPage() {
                   {mode === 'tags' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter tags with optional minimum counts. Example: <code style={{ backgroundColor: '#e4e2de', padding: '1px 4px', borderRadius: 3 }}>koala:3, wombat:2</code> — finds files with ≥3 koalas AND ≥2 wombats.</p>}
                   {mode === 'species' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter a species name (common or scientific). Returns all files containing at least one match.</p>}
                   {mode === 'thumbnail' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Paste a thumbnail URL to retrieve the corresponding full-size image URL.</p>}
-                  {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo or video. The AI will identify species, then find all matching database records. The file is <strong>not</strong> stored.</p>}
+                  {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo or video. Small files are sent directly; larger files are temporarily uploaded to S3 for search only (not stored in DB).</p>}
                 </div>
 
                 {/* Shortcut suggestions for tags/species */}
