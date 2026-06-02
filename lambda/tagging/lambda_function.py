@@ -38,7 +38,6 @@ s3 = boto3.client('s3', region_name=REGION)
 rekognition = boto3.client('rekognition', region_name=REGION)
 sns = boto3.client('sns', region_name=REGION)
 BUCKET = os.environ.get('S3_BUCKET', 'ecolens-upload')
-SNS_TOPIC_ARN = os.environ.get('SNS_TOPIC_ARN', '').strip()
 
 
 # ── Firestore auth (same JWT approach as upload + thumbnail Lambdas) ──────────
@@ -245,23 +244,23 @@ def extract_and_tag_video(bucket, key):
 
 # ── SNS publish ───────────────────────────────────────────────────────────────
 
+def _species_topic_arn(species):
+    safe = re.sub(r'[^a-zA-Z0-9-_]', '-', species.lower().strip())
+    safe = re.sub(r'-+', '-', safe).strip('-')
+    resp = sns.create_topic(Name=f'ecolens-species-{safe}')
+    return resp['TopicArn']
+
+
 def publish_sns_alerts(tags):
-    if not SNS_TOPIC_ARN:
-        return
     for species in tags:
         try:
+            topic_arn = _species_topic_arn(species)
             sns.publish(
-                TopicArn=SNS_TOPIC_ARN,
-                Subject=f'Species detected: {species}',
-                Message=f'Species "{species}" was detected in a newly uploaded file.',
-                MessageAttributes={
-                    'species': {
-                        'DataType': 'String',
-                        'StringValue': species,
-                    }
-                },
+                TopicArn=topic_arn,
+                Subject=f'New observation: {species}',
+                Message=f'A new file was uploaded containing "{species}". Log in to EcoLens to view it.',
             )
-            print('sns alert published for species:', species)
+            print('sns alert published for species:', species, '->', topic_arn)
         except Exception as err:
             print('sns publish failed for', species, str(err))
 
