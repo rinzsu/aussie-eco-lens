@@ -28,6 +28,7 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
+const SEARCH_BY_FILE_INLINE_MAX_BYTES = 4 * 1024 * 1024; // inline multipart mode
 
 async function getToken() {
   try {
@@ -364,16 +365,55 @@ export const queryService = {
    */
   async searchByFile(file) {
     const base = apiBaseUrl();
-    const form = new FormData();
-    form.append('file', file, file.name);
     try {
-      const res = await apiFetchMultipart(`${base}/files/search/by-file`, form);
-      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      // Small file: direct multipart request.
+      if ((file?.size ?? 0) <= SEARCH_BY_FILE_INLINE_MAX_BYTES) {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        const res = await apiFetchMultipart(`${base}/files/search/by-file`, form);
+        if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { success: false, error: body.error ?? `HTTP ${res.status}` };
+        }
+        return { success: true, data: body.results ?? [] };
       }
-      return { success: true, data: body.results ?? [] };
+
+      // Large file: presigned temp S3 upload, then query by S3 key.
+      const initRes = await apiFetch(`${base}/files/search/by-file`, {
+        method: 'POST',
+        body: JSON.stringify({
+          initUpload: true,
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+      if (!initRes) return { success: false, error: 'Session expired. Please sign in again.' };
+      const initBody = await initRes.json().catch(() => ({}));
+      if (!initRes.ok) {
+        return { success: false, error: initBody.error ?? `HTTP ${initRes.status}` };
+      }
+      const presignedUrl = initBody.presignedUrl;
+      const queryS3Key = initBody.queryS3Key;
+      if (!presignedUrl || !queryS3Key) {
+        return { success: false, error: 'Search init failed: missing presignedUrl/queryS3Key' };
+      }
+
+      await putFileToPresignedUrl(presignedUrl, file);
+
+      const runRes = await apiFetch(`${base}/files/search/by-file`, {
+        method: 'POST',
+        body: JSON.stringify({
+          queryS3Key,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+      if (!runRes) return { success: false, error: 'Session expired. Please sign in again.' };
+      const runBody = await runRes.json().catch(() => ({}));
+      if (!runRes.ok) {
+        return { success: false, error: runBody.error ?? `HTTP ${runRes.status}` };
+      }
+      return { success: true, data: runBody.results ?? [] };
     } catch (err) {
       return { success: false, error: err.message ?? 'Search by file failed.' };
     }
