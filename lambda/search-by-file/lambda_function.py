@@ -24,6 +24,7 @@ import rsa
 from pyasn1.codec.ber import decoder as asn1_decoder
 
 s3 = boto3.client('s3', region_name='ap-southeast-2')
+lambda_client = boto3.client('lambda', region_name='ap-southeast-2')
 BUCKET = os.environ.get('S3_BUCKET', 'ecolens-upload')
 ALLOWED_TYPES = {
     'image/jpeg', 'image/png', 'image/gif', 'image/webp',
@@ -122,31 +123,37 @@ def parse_multipart_file(event):
     raise ValueError('No file field in multipart body (expected name=file)')
 
 
-def infer_tags_ml(ml_url, filename, content_type, file_bytes):
-    boundary = '----EcoLens' + uuid.uuid4().hex
-    disposition = (
-        f'--{boundary}\r\n'
-        f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-        f'Content-Type: {content_type}\r\n\r\n'
-    ).encode()
-    closing = f'\r\n--{boundary}--\r\n'.encode()
-    body = disposition + file_bytes + closing
+def infer_tags_ml_lambda(content_type, temp_s3_key):
+    ml_lambda = (os.environ.get('ML_LAMBDA_NAME') or 'ecolens-ml').strip()
+    if not ml_lambda:
+        raise ValueError('ML_LAMBDA_NAME is required')
 
-    req = urllib.request.Request(
-        ml_url,
-        data=body,
-        headers={'Content-Type': f'multipart/form-data; boundary={boundary}'},
-        method='POST',
+    is_video = content_type.startswith('video/')
+    payload = {'testLoad': True}
+    if is_video:
+        payload['videoS3Key'] = temp_s3_key
+    else:
+        payload['imageS3Key'] = temp_s3_key
+
+    resp = lambda_client.invoke(
+        FunctionName=ml_lambda,
+        InvocationType='RequestResponse',
+        Payload=json.dumps(payload).encode(),
     )
-    with urllib.request.urlopen(req, timeout=120) as r:
-        payload = json.loads(r.read().decode())
+    raw = resp['Payload'].read().decode('utf-8') or '{}'
+    body = json.loads(raw)
+    if resp.get('FunctionError'):
+        raise ValueError('ML lambda error: ' + raw[:500])
 
-    if 'tags' in payload and isinstance(payload['tags'], dict):
-        return {k: int(v) for k, v in payload['tags'].items()}
-    if 'species' in payload:
-        count = int(payload.get('count', 1))
-        return {str(payload['species']): max(1, count)}
-    raise ValueError('ML response must include tags map or species field')
+    tests = body.get('tests') or {}
+    pred = tests.get('video') if is_video else tests.get('image')
+    if not pred:
+        raise ValueError('ML lambda response missing tests image/video prediction')
+
+    species = pred.get('species')
+    if not species:
+        raise ValueError('ML lambda prediction missing species')
+    return {str(species): 1}
 
 
 def firestore_list_files(project_id, token):
@@ -228,20 +235,11 @@ def lambda_handler(event, context):
     if content_type not in ALLOWED_TYPES:
         return cors_response(400, {'error': 'Unsupported file type: ' + content_type})
 
-    ml_url = (os.environ.get('ML_INFER_URL') or '').strip()
-    if not ml_url:
-        return cors_response(503, {
-            'error': 'ML inference not configured. Set ML_INFER_URL to your GCP Cloud Run infer endpoint.',
-        })
-
     temp_key = TEMP_PREFIX + uuid.uuid4().hex + '/' + re.sub(r'[^\w.\-]', '_', filename)
 
     try:
         s3.put_object(Bucket=BUCKET, Key=temp_key, Body=file_bytes, ContentType=content_type)
-        required_tags = infer_tags_ml(ml_url, filename, content_type, file_bytes)
-    except urllib.error.HTTPError as e:
-        body = e.read().decode(errors='replace')[:500]
-        return cors_response(502, {'error': 'ML inference failed', 'detail': body})
+        required_tags = infer_tags_ml_lambda(content_type, temp_key)
     except Exception as e:
         return cors_response(502, {'error': 'ML inference failed: ' + str(e)})
     finally:
