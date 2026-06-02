@@ -149,6 +149,29 @@ def _download_media(key):
     return path
 
 
+def _extract_s3_keys(event):
+    """Support both direct S3 trigger and EventBridge S3 events."""
+    keys = []
+    records = event.get('Records') or []
+    for record in records:
+        obj = (((record or {}).get('s3') or {}).get('object') or {})
+        key = obj.get('key')
+        if key:
+            keys.append(urllib.parse.unquote_plus(key))
+
+    # EventBridge format:
+    # {
+    #   "source": "aws.s3",
+    #   "detail-type": "Object Created",
+    #   "detail": {"bucket":{"name":"..."}, "object":{"key":"uploads/..."}}
+    # }
+    detail = event.get('detail') or {}
+    eb_key = ((detail.get('object') or {}).get('key'))
+    if eb_key:
+        keys.append(urllib.parse.unquote_plus(eb_key))
+    return keys
+
+
 def lambda_handler(event, context):
     model_path = resolve_local_model_path()
     model, device = load_species_model()
@@ -167,8 +190,7 @@ def lambda_handler(event, context):
         project_id = os.environ.get('GCP_PROJECT_ID', '').strip()
         if _firestore_configured():
             token = _get_access_token()
-        for record in event.get('Records', []):
-            key = urllib.parse.unquote_plus(record['s3']['object']['key'])
+        for key in _extract_s3_keys(event):
             checksum = _parse_upload_key(key)
             if not checksum:
                 processed.append({'s3Key': key, 'skipped': True, 'reason': 'invalid key'})
