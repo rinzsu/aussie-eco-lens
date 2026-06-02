@@ -427,7 +427,7 @@ export default function SearchPage() {
           </section>
         </div>
       </main>
-      <Footer />
+      <Footer className="md:ml-64" />
     </div>
   );
 }

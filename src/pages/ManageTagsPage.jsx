@@ -8,40 +8,13 @@
  *  ✓ API call with { urls, tags, operation: 1|0 }
  *  ✓ Full feedback: loading, success, error toasts
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar from '../components/Sidebar';
 import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
 import { tagService } from '../services/api';
 
-const INITIAL_RECORDS = [
-  {
-    id: '#48293',
-    url: 'https://s3.amazonaws.com/ecolens/obs_001_kimberley_wallaby.jpg',
-    name: 'obs_001_kimberley_wallaby.jpg',
-    tags: [
-      { n: 'Rock Wallaby', c: { backgroundColor: '#fdd7a7', color: '#785c36' } },
-      { n: 'Kimberley',    c: { backgroundColor: '#e0e5cc', color: '#191d0e' } },
-    ],
-  },
-  {
-    id: '#48294',
-    url: 'https://s3.amazonaws.com/ecolens/obs_002_saltwater_croc.png',
-    name: 'obs_002_saltwater_croc.png',
-    tags: [
-      { n: 'Saltwater Crocodile', c: { backgroundColor: '#fdd7a7', color: '#785c36' } },
-    ],
-  },
-  {
-    id: '#48295',
-    url: 'https://s3.amazonaws.com/ecolens/obs_003_red_back_spider.jpg',
-    name: 'obs_003_red_back_spider.jpg',
-    tags: [
-      { n: 'Invertebrate', c: { backgroundColor: '#fdd7a7', color: '#785c36' } },
-      { n: 'Venomous',     c: { backgroundColor: '#ffdad6', color: '#93000a' } },
-    ],
-  },
-];
+const INITIAL_RECORDS = [];
 
 const TAG_COLORS = [
   { backgroundColor: '#fdd7a7', color: '#785c36' },
@@ -61,6 +34,21 @@ export default function ManageTagsPage() {
   const [tagInput,   setTagInput]   = useState('');
   const [operation,  setOperation]  = useState(1);  // 1=add, 0=remove
   const [applying,   setApplying]   = useState(false);
+  const [deleting,   setDeleting]   = useState(false);
+
+  useEffect(() => {
+    tagService.listFiles().then(result => {
+      if (result.success && result.data.length > 0) {
+        const loaded = result.data.map(f => ({
+          id:   f.id,
+          url:  f.fileUrl,
+          name: f.filename || f.id,
+          tags: Object.entries(f.tags || {}).map(([n]) => ({ n, c: randomTagColor() })),
+        }));
+        setRecords(loaded);
+      }
+    });
+  }, []);
 
   // Per-record inline add tag state
   const [inlineInputs, setInlineInputs] = useState({});
@@ -114,6 +102,24 @@ export default function ManageTagsPage() {
       toast.update(tid, 'success', `Tag "${val}" added.`);
     } else {
       toast.update(tid, 'error', result.error ?? 'Failed to add tag.');
+    }
+  };
+
+  // ── Bulk delete ─────────────────────────────────────────────────────────
+  const deleteSelected = async () => {
+    if (!window.confirm(`Permanently delete ${selectedCount} file${selectedCount > 1 ? 's' : ''} and their thumbnails? This cannot be undone.`)) return;
+    setDeleting(true);
+    const urls = records.filter(r => selected[r.id]).map(r => r.url);
+    const tid = toast.loading(`Deleting ${selectedCount} file${selectedCount > 1 ? 's' : ''}…`);
+    const result = await tagService.deleteFiles(urls);
+    setDeleting(false);
+    if (result.success) {
+      setRecords(prev => prev.filter(r => !selected[r.id]));
+      setSelected({});
+      const count = result.data?.deleted ?? selectedCount;
+      toast.update(tid, 'success', `${count} file${count !== 1 ? 's' : ''} deleted.`);
+    } else {
+      toast.update(tid, 'error', result.error ?? 'Delete failed.');
     }
   };
 
@@ -333,6 +339,11 @@ export default function ManageTagsPage() {
             {applying ? 'Applying…' : 'Apply'}
           </button>
 
+          <button onClick={deleteSelected} disabled={deleting}
+            style={{ padding: '8px 20px', borderRadius: 9999, backgroundColor: deleting ? '#d2c4bc' : '#ba1a1a', color: '#ffffff', border: 'none', fontSize: 13, fontWeight: 700, cursor: deleting ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+
           <button onClick={() => setSelected({})}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.5)', padding: 0, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
             <span className="material-symbols-outlined" style={{ fontSize: 18 }}>close</span>
@@ -340,7 +351,7 @@ export default function ManageTagsPage() {
         </div>
       )}
 
-      <Footer />
+      <Footer className="md:ml-64" />
     </div>
   );
 }

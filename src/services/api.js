@@ -425,6 +425,25 @@ export const queryService = {
 // ─────────────────────────────────────────────────────────────────────────────
 export const tagService = {
   /**
+   * Fetch all files from Firestore via GET /files
+   */
+  async listFiles() {
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    try {
+      const res = await apiFetch(`${base}/files`);
+      if (!res) return { success: false, error: 'Session expired.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body.files ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Failed to load files.' };
+    }
+  },
+
+  /**
    * Bulk add or remove tags from a list of file URLs.
    * @param {string[]} urls
    * @param {string[]} tags
@@ -441,9 +460,22 @@ export const tagService = {
    * @param {string[]} urls
    */
   async deleteFiles(urls) {
-    await delay(900);
-    // TODO: DELETE /files  body: { urls }
-    return { success: true, data: { deleted: urls.length } };
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    try {
+      const res = await apiFetch(`${base}/files`, {
+        method: 'DELETE',
+        body: JSON.stringify({ urls }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok && res.status !== 207) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Delete failed.' };
+    }
   },
 };
 

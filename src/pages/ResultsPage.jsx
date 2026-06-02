@@ -197,7 +197,7 @@ export default function ResultsPage() {
         </div>
       )}
 
-      <Footer />
+      <Footer className="md:ml-64" />
     </div>
   );
 }
