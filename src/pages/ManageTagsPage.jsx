@@ -44,6 +44,21 @@ export default function ManageTagsPage() {
   const [tagInput,   setTagInput]   = useState('');
   const [operation,  setOperation]  = useState(1);  // 1=add, 0=remove
   const [applying,   setApplying]   = useState(false);
+  const [deleting,   setDeleting]   = useState(false);
+
+  useEffect(() => {
+    tagService.listFiles().then(result => {
+      if (result.success && result.data.length > 0) {
+        const loaded = result.data.map(f => ({
+          id:   f.id,
+          url:  f.fileUrl,
+          name: f.filename || f.id,
+          tags: Object.entries(f.tags || {}).map(([n]) => ({ n, c: randomTagColor() })),
+        }));
+        setRecords(loaded);
+      }
+    });
+  }, []);
 
   // Per-record inline add tag state
   const [inlineInputs, setInlineInputs] = useState({});
@@ -111,6 +126,24 @@ export default function ManageTagsPage() {
       toast.update(tid, 'success', `Tag "${val}" added.`);
     } else {
       toast.update(tid, 'error', result.error ?? 'Failed to add tag.');
+    }
+  };
+
+  // ── Bulk delete ─────────────────────────────────────────────────────────
+  const deleteSelected = async () => {
+    if (!window.confirm(`Permanently delete ${selectedCount} file${selectedCount > 1 ? 's' : ''} and their thumbnails? This cannot be undone.`)) return;
+    setDeleting(true);
+    const urls = records.filter(r => selected[r.id]).map(r => r.url);
+    const tid = toast.loading(`Deleting ${selectedCount} file${selectedCount > 1 ? 's' : ''}…`);
+    const result = await tagService.deleteFiles(urls);
+    setDeleting(false);
+    if (result.success) {
+      setRecords(prev => prev.filter(r => !selected[r.id]));
+      setSelected({});
+      const count = result.data?.deleted ?? selectedCount;
+      toast.update(tid, 'success', `${count} file${count !== 1 ? 's' : ''} deleted.`);
+    } else {
+      toast.update(tid, 'error', result.error ?? 'Delete failed.');
     }
   };
 
@@ -360,6 +393,11 @@ export default function ManageTagsPage() {
           <button onClick={applyBulk} disabled={applying}
             style={{ padding: '8px 20px', borderRadius: 9999, backgroundColor: applying ? '#d2c4bc' : '#ffffff', color: '#26170c', border: 'none', fontSize: 13, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', flexShrink: 0, transition: 'background-color 0.15s' }}>
             {applying ? 'Applying…' : 'Apply'}
+          </button>
+
+          <button onClick={deleteSelected} disabled={deleting}
+            style={{ padding: '8px 20px', borderRadius: 9999, backgroundColor: deleting ? '#d2c4bc' : '#ba1a1a', color: '#ffffff', border: 'none', fontSize: 13, fontWeight: 700, cursor: deleting ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
+            {deleting ? 'Deleting…' : 'Delete'}
           </button>
 
           <button onClick={() => setSelected({})}

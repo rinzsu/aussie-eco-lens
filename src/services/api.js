@@ -28,6 +28,7 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
+const SEARCH_BY_FILE_INLINE_MAX_BYTES = 4 * 1024 * 1024; // inline multipart mode
 
 async function getToken() {
   try {
@@ -56,6 +57,22 @@ async function apiFetch(url, options = {}) {
   });
   if (response.status === 401) {
     // Token expired or invalid — sign out and redirect to login
+    await cognitoSignOut().catch(() => {});
+    window.location.href = '/signup';
+    return null;
+  }
+  return response;
+}
+
+/** Multipart upload — do not set Content-Type (browser sets boundary). */
+async function apiFetchMultipart(url, formData) {
+  const headers = await authHeaders();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...headers },
+    body: formData,
+  });
+  if (response.status === 401) {
     await cognitoSignOut().catch(() => {});
     window.location.href = '/signup';
     return null;
@@ -344,12 +361,62 @@ export const queryService = {
 
   /**
    * Upload a file for query-only identification (NOT stored in DB).
-   * Discovers tags in the file, then finds matching DB records.
+   * P3-05 — POST /files/search/by-file (multipart). ML infers tags, then AND-search Firestore.
    */
   async searchByFile(file) {
-    await delay(1500);
-    // TODO: POST /query/file  multipart, ephemeral
-    return { success: true, data: [] };
+    const base = apiBaseUrl();
+    try {
+      // Small file: direct multipart request.
+      if ((file?.size ?? 0) <= SEARCH_BY_FILE_INLINE_MAX_BYTES) {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        const res = await apiFetchMultipart(`${base}/files/search/by-file`, form);
+        if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { success: false, error: body.error ?? `HTTP ${res.status}` };
+        }
+        return { success: true, data: body.results ?? [] };
+      }
+
+      // Large file: presigned temp S3 upload, then query by S3 key.
+      const initRes = await apiFetch(`${base}/files/search/by-file`, {
+        method: 'POST',
+        body: JSON.stringify({
+          initUpload: true,
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+      if (!initRes) return { success: false, error: 'Session expired. Please sign in again.' };
+      const initBody = await initRes.json().catch(() => ({}));
+      if (!initRes.ok) {
+        return { success: false, error: initBody.error ?? `HTTP ${initRes.status}` };
+      }
+      const presignedUrl = initBody.presignedUrl;
+      const queryS3Key = initBody.queryS3Key;
+      if (!presignedUrl || !queryS3Key) {
+        return { success: false, error: 'Search init failed: missing presignedUrl/queryS3Key' };
+      }
+
+      await putFileToPresignedUrl(presignedUrl, file);
+
+      const runRes = await apiFetch(`${base}/files/search/by-file`, {
+        method: 'POST',
+        body: JSON.stringify({
+          queryS3Key,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+      if (!runRes) return { success: false, error: 'Session expired. Please sign in again.' };
+      const runBody = await runRes.json().catch(() => ({}));
+      if (!runRes.ok) {
+        return { success: false, error: runBody.error ?? `HTTP ${runRes.status}` };
+      }
+      return { success: true, data: runBody.results ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Search by file failed.' };
+    }
   },
 };
 
@@ -409,9 +476,22 @@ export const tagService = {
    * @param {string[]} urls
    */
   async deleteFiles(urls) {
-    await delay(900);
-    // TODO: DELETE /files  body: { urls }
-    return { success: true, data: { deleted: urls.length } };
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    try {
+      const res = await apiFetch(`${base}/files`, {
+        method: 'DELETE',
+        body: JSON.stringify({ urls }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok && res.status !== 207) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Delete failed.' };
+    }
   },
 };
 
