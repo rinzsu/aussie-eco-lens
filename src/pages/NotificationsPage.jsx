@@ -7,7 +7,7 @@
  *  ✓ Full feedback: loading, success, error toasts
  *  ✓ Form validation
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar from '../components/Sidebar';
 import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
@@ -35,12 +35,19 @@ export default function NotificationsPage() {
   const { toast }  = useToast();
   const { user }   = useAuth();
 
-  const [subscriptions, setSubscriptions] = useState([]);
+  const [subscriptions, setSubscriptions] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('ecolens_subscriptions') ?? '[]'); }
+    catch { return []; }
+  });
   const [species,  setSpecies]  = useState(SPECIES_LIST[0]);
   const [email,    setEmail]    = useState(user?.email ?? '');
   const [emailErr, setEmailErr] = useState('');
   const [subbing,  setSubbing]  = useState(false);
   const [unsubIds, setUnsubIds] = useState(new Set());  // IDs currently being unsubscribed
+
+  useEffect(() => {
+    localStorage.setItem('ecolens_subscriptions', JSON.stringify(subscriptions));
+  }, [subscriptions]);
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
