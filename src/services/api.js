@@ -358,15 +358,50 @@ export const queryService = {
 // ─────────────────────────────────────────────────────────────────────────────
 export const tagService = {
   /**
+   * List all files with their current tags.
+   */
+  async listFiles() {
+    const base = apiBaseUrl();
+    try {
+      const res = await apiFetch(`${base}/files`);
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body.files ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Failed to load files.' };
+    }
+  },
+
+  /**
    * Bulk add or remove tags from a list of file URLs.
    * @param {string[]} urls
    * @param {string[]} tags
    * @param {1|0} operation  1 = add, 0 = remove
    */
   async bulkUpdateTags(urls, tags, operation) {
-    await delay(800);
-    // TODO: POST /tags  body: { urls, tags, operation }
-    return { success: true, data: { updated: urls.length } };
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    if (!base || !/^https?:\/\//i.test(base)) {
+      return { success: false, error: 'API is not configured. Set VITE_API_BASE_URL in .env.' };
+    }
+    try {
+      const res = await apiFetch(`${base}/files/tags`, {
+        method: 'POST',
+        body: JSON.stringify({ urls, tags, operation }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok && res.status !== 207) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `Update failed (HTTP ${res.status}).` };
+      }
+      const body = await res.json();
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Update failed.' };
+    }
   },
 
   /**
