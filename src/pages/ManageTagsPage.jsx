@@ -14,8 +14,6 @@ import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
 import { tagService } from '../services/api';
 
-const INITIAL_RECORDS = [];
-
 const TAG_COLORS = [
   { backgroundColor: '#fdd7a7', color: '#785c36' },
   { backgroundColor: '#e0e5cc', color: '#191d0e' },
@@ -27,9 +25,21 @@ function randomTagColor() {
   return TAG_COLORS[Math.floor(Math.random() * TAG_COLORS.length)];
 }
 
+function apiFileToRecord(f) {
+  return {
+    id: f.checksum,
+    url: f.fileUrl,
+    thumbnailUrl: f.thumbnailUrl ?? '',
+    name: f.filename,
+    tags: Object.keys(f.tags ?? {}).map(n => ({ n, c: randomTagColor() })),
+  };
+}
+
 export default function ManageTagsPage() {
   const { toast }    = useToast();
-  const [records,    setRecords]    = useState(INITIAL_RECORDS);
+  const [records,    setRecords]    = useState([]);
+  const [loading,    setLoading]    = useState(true);
+  const [loadError,  setLoadError]  = useState('');
   const [selected,   setSelected]   = useState({});
   const [tagInput,   setTagInput]   = useState('');
   const [operation,  setOperation]  = useState(1);  // 1=add, 0=remove
@@ -52,6 +62,20 @@ export default function ManageTagsPage() {
 
   // Per-record inline add tag state
   const [inlineInputs, setInlineInputs] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+    tagService.listFiles().then(result => {
+      if (cancelled) return;
+      setLoading(false);
+      if (result.success) {
+        setRecords(result.data.map(apiFileToRecord));
+      } else {
+        setLoadError(result.error ?? 'Failed to load files.');
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const selectedCount = Object.values(selected).filter(Boolean).length;
 
@@ -205,6 +229,26 @@ export default function ManageTagsPage() {
                   </span>
                 </div>
 
+                {/* Loading / error states */}
+                {loading && (
+                  <div style={{ padding: '48px 24px', textAlign: 'center', color: '#81756e' }}>
+                    <span className="material-symbols-outlined loading-spinner" style={{ fontSize: 32, display: 'block', marginBottom: 12 }}>progress_activity</span>
+                    Loading files…
+                  </div>
+                )}
+                {!loading && loadError && (
+                  <div style={{ padding: '48px 24px', textAlign: 'center', color: '#93000a' }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 32, display: 'block', marginBottom: 12 }}>error</span>
+                    {loadError}
+                  </div>
+                )}
+                {!loading && !loadError && records.length === 0 && (
+                  <div style={{ padding: '48px 24px', textAlign: 'center', color: '#81756e' }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 32, display: 'block', marginBottom: 12 }}>folder_open</span>
+                    No files found. Upload some images first.
+                  </div>
+                )}
+
                 {/* Records */}
                 {records.map((rec, i) => (
                   <div key={rec.id}
@@ -212,6 +256,18 @@ export default function ManageTagsPage() {
                     style={{ padding: 22, gap: 20, borderBottom: i < records.length - 1 ? '1px solid #f0ede9' : 'none', backgroundColor: selected[rec.id] ? '#fdf9f5' : 'transparent', transition: 'background-color 0.1s' }}>
                     <input type="checkbox" checked={!!selected[rec.id]} onChange={() => toggleSelect(rec.id)}
                       style={{ marginTop: 4, width: 18, height: 18, cursor: 'pointer', flexShrink: 0, accentColor: '#755a34' }} />
+
+                    {rec.thumbnailUrl ? (
+                      <img
+                        src={rec.thumbnailUrl}
+                        alt={rec.name}
+                        style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9' }}
+                      />
+                    ) : (
+                      <div style={{ width: 56, height: 56, borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <span className="material-symbols-outlined" style={{ fontSize: 24, color: '#d2c4bc' }}>image</span>
+                      </div>
+                    )}
 
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className="flex justify-between items-center flex-wrap gap-2">
