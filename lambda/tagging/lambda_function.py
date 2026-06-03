@@ -17,6 +17,7 @@ Environment variables:
 import base64
 import json
 import os
+import re
 import tempfile
 import time
 import urllib.parse
