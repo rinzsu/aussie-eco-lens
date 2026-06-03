@@ -2,3 +2,10 @@ node_modules/
 dist/
 .env
 .DS_Store
+lambda/thumbnail/package/
+lambda/thumbnail/thumbnail_lambda.zip
+lambda/ml/package/
+lambda/ml/tagging_lambda.zip
+lambda/ml/__pycache__/
+lambda/search-by-file/package/
+lambda/search-by-file/__pycache__/

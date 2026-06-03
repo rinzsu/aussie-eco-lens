@@ -37,7 +37,9 @@ export default function ResultsPage() {
         id: String(i),
         name: r.name ?? r.filename ?? `Result ${i + 1}`,
         sci: r.sci ?? '',
-        tags: r.tags ? Object.keys(r.tags) : [],
+        tags: r.tags
+          ? (Array.isArray(r.tags) ? r.tags : Object.keys(r.tags))
+          : [],
         img: r.thumbnailUrl ?? r.fileUrl,
         thumbnailUrl: r.thumbnailUrl ?? null,
         fileUrl: r.fileUrl ?? '#',
@@ -248,7 +250,7 @@ export default function ResultsPage() {
         </div>
       )}
 
-      <Footer />
+      <Footer className="md:ml-64" />
     </div>
   );
 }

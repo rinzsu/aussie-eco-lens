@@ -3,11 +3,11 @@
  *
  * ╔══════════════════════════════════════════════════════════════╗
  * ║  TEAM INTEGRATION GUIDE                                      ║
- * ║  • authService  → Talent (AWS Cognito)                       ║
- * ║  • uploadService → Talent (S3) + Ufa (trigger endpoints)     ║
- * ║  • queryService  → Ufa (BE REST API) + Jaslin (GCP)          ║
- * ║  • tagService    → Ufa (BE REST API)                         ║
- * ║  • notifyService → Talent (AWS SNS) / Jaslin (GCP equivalent)║
+ * ║  • authService   → AWS Cognito (live)                        ║
+ * ║  • uploadService → S3 + Firebase Firestore (live)            ║
+ * ║  • queryService  → BE REST API + GCP Cloud Run (pending)     ║
+ * ║  • tagService    → BE REST API (pending)                     ║
+ * ║  • notifyService → AWS SNS (pending)                         ║
  * ╚══════════════════════════════════════════════════════════════╝
  *
  * Each function returns { success: bool, data?, error?: string }
@@ -28,11 +28,13 @@ import {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? '';
 const GCP_BASE = import.meta.env.VITE_GCP_API_URL  ?? '';
+const SEARCH_BY_FILE_INLINE_MAX_BYTES = 4 * 1024 * 1024; // inline multipart mode
 
 async function getToken() {
   try {
     const session = await fetchAuthSession();
-    return session.tokens?.idToken?.toString() ?? null;
+    // REST API Gateway Cognito authorizer validates ID tokens, not access tokens
+    return session.tokens?.idToken?.toString() ?? session.tokens?.accessToken?.toString() ?? null;
   } catch {
     return null;
   }
@@ -55,6 +57,22 @@ async function apiFetch(url, options = {}) {
   });
   if (response.status === 401) {
     // Token expired or invalid — sign out and redirect to login
+    await cognitoSignOut().catch(() => {});
+    window.location.href = '/signup';
+    return null;
+  }
+  return response;
+}
+
+/** Multipart upload — do not set Content-Type (browser sets boundary). */
+async function apiFetchMultipart(url, formData) {
+  const headers = await authHeaders();
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { ...headers },
+    body: formData,
+  });
+  if (response.status === 401) {
     await cognitoSignOut().catch(() => {});
     window.location.href = '/signup';
     return null;
@@ -147,7 +165,7 @@ export const authService = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// UPLOAD SERVICE  (Talent — S3 + Ufa — Lambda trigger)
+// UPLOAD SERVICE  (S3 + Firebase Firestore)
 // ─────────────────────────────────────────────────────────────────────────────
 
 function apiBaseUrl() {
@@ -220,7 +238,7 @@ export const uploadService = {
       onProgress?.(0);
 
       // Step 2 — checksum is already computed client-side and passed in as parameter
-      // TODO (Talent/BE): ensure POST /files/upload Lambda returns presignedUrl + fileUrl
+      // POST /files/upload Lambda returns presignedUrl + fileUrl
       // Example 409 response shape: { existingUrl: 'https://...' }
       const initRes = await apiFetch(`${base}/files/upload`, {
         method: 'POST',
@@ -283,7 +301,7 @@ export const uploadService = {
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// QUERY SERVICE  (Ufa — BE API + Jaslin — GCP endpoint)
+// QUERY SERVICE  (BE REST API + GCP Cloud Run)
 // ─────────────────────────────────────────────────────────────────────────────
 export const queryService = {
   /**
@@ -292,14 +310,22 @@ export const queryService = {
    * Backend: logical AND between all requested tags.
    */
   async searchByTags(tagCounts) {
-    await delay(1000);
-    // TODO (Ufa): POST /query/tags  body: { tags: tagCounts }
-    return {
-      success: true,
-      data: [
-        { type: 'image', name: 'obs_koala_blue_mountains.jpg', thumbnailUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDL3D4fHdwaX_qJLSvM9h1JryQMVNXBYyNKp7ML8uGdKwsmu1oDVzguIG1A2M5LgSJSCCn-PcFpV4vezy8hwGHMQ-7FuNl4RDKqMfWH8i9eEpvLEoVATgT2Itm0FmuQxjgToOEUz4nLNc5cjLE2U2qorT1r2-UD7V_9R_3cUbjQevEFE925CUJWEz93ewzr3D-Ho61TzjlJAon8yHEUIXFZq5XOzckoL2lXBzjTGFI8tMXNuA81X883jbsvXpT8qBBjzjmBm9EEINM', fileUrl: 'https://...', tags: { koala: 4 } },
-      ],
-    };
+    const base = apiBaseUrl();
+    try {
+      const res = await apiFetch(`${base}/files/search/tags`, {
+        method: 'POST',
+        body: JSON.stringify({ tags: tagCounts }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body.results ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Search failed.' };
+    }
   },
 
   /**
@@ -331,26 +357,107 @@ export const queryService = {
    * Lookup the full-size image from a thumbnail URL.
    */
   async searchByThumbnailUrl(thumbnailUrl) {
-    await delay(600);
-    // TODO (Ufa): GET /query/thumbnail?url={thumbnailUrl}
-    return { success: true, data: { fileUrl: thumbnailUrl.replace('/thumbnails/', '/') } };
+    const base = apiBaseUrl();
+    try {
+      const res = await apiFetch(
+        `${base}/files/resolve?thumbnail=${encodeURIComponent(thumbnailUrl)}`
+      );
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: { fileUrl: body.fileUrl } };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Query failed.' };
+    }
   },
 
   /**
    * Upload a file for query-only identification (NOT stored in DB).
-   * Discovers tags in the file, then finds matching DB records.
+   * P3-05 — POST /files/search/by-file (multipart). ML infers tags, then AND-search Firestore.
    */
   async searchByFile(file) {
-    await delay(1500);
-    // TODO (Ufa + Jaslin): POST /query/file  multipart, ephemeral
-    return { success: true, data: [] };
+    const base = apiBaseUrl();
+    try {
+      // Small file: direct multipart request.
+      if ((file?.size ?? 0) <= SEARCH_BY_FILE_INLINE_MAX_BYTES) {
+        const form = new FormData();
+        form.append('file', file, file.name);
+        const res = await apiFetchMultipart(`${base}/files/search/by-file`, form);
+        if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          return { success: false, error: body.error ?? `HTTP ${res.status}` };
+        }
+        return { success: true, data: body.results ?? [] };
+      }
+
+      // Large file: presigned temp S3 upload, then query by S3 key.
+      const initRes = await apiFetch(`${base}/files/search/by-file`, {
+        method: 'POST',
+        body: JSON.stringify({
+          initUpload: true,
+          filename: file.name,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+      if (!initRes) return { success: false, error: 'Session expired. Please sign in again.' };
+      const initBody = await initRes.json().catch(() => ({}));
+      if (!initRes.ok) {
+        return { success: false, error: initBody.error ?? `HTTP ${initRes.status}` };
+      }
+      const presignedUrl = initBody.presignedUrl;
+      const queryS3Key = initBody.queryS3Key;
+      if (!presignedUrl || !queryS3Key) {
+        return { success: false, error: 'Search init failed: missing presignedUrl/queryS3Key' };
+      }
+
+      await putFileToPresignedUrl(presignedUrl, file);
+
+      const runRes = await apiFetch(`${base}/files/search/by-file`, {
+        method: 'POST',
+        body: JSON.stringify({
+          queryS3Key,
+          contentType: file.type || 'application/octet-stream',
+        }),
+      });
+      if (!runRes) return { success: false, error: 'Session expired. Please sign in again.' };
+      const runBody = await runRes.json().catch(() => ({}));
+      if (!runRes.ok) {
+        return { success: false, error: runBody.error ?? `HTTP ${runRes.status}` };
+      }
+      return { success: true, data: runBody.results ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Search by file failed.' };
+    }
   },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// TAG SERVICE  (Ufa — BE REST API)
+// TAG SERVICE  (BE REST API)
 // ─────────────────────────────────────────────────────────────────────────────
 export const tagService = {
+  /**
+   * List all files with their current tags.
+   */
+  async listFiles() {
+    const base = apiBaseUrl();
+    try {
+      const res = await apiFetch(`${base}/files`);
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body.files ?? [] };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Failed to load files.' };
+    }
+  },
+
   /**
    * Bulk add or remove tags from a list of file URLs.
    * @param {string[]} urls
@@ -358,9 +465,25 @@ export const tagService = {
    * @param {1|0} operation  1 = add, 0 = remove
    */
   async bulkUpdateTags(urls, tags, operation) {
-    await delay(800);
-    // TODO (Ufa): POST /tags  body: { urls, tags, operation }
-    return { success: true, data: { updated: urls.length } };
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    if (!base || !/^https?:\/\//i.test(base)) {
+      return { success: false, error: 'API is not configured. Set VITE_API_BASE_URL in .env.' };
+    }
+    try {
+      const res = await apiFetch(`${base}/files/tags`, {
+        method: 'POST',
+        body: JSON.stringify({ urls, tags, operation }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok && res.status !== 207) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `Update failed (HTTP ${res.status}).` };
+      }
+      const body = await res.json();
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Update failed.' };
+    }
   },
 
   /**
@@ -368,14 +491,27 @@ export const tagService = {
    * @param {string[]} urls
    */
   async deleteFiles(urls) {
-    await delay(900);
-    // TODO (Ufa): DELETE /files  body: { urls }
-    return { success: true, data: { deleted: urls.length } };
+    const base = (API_BASE ?? '').trim().replace(/\/$/, '');
+    try {
+      const res = await apiFetch(`${base}/files`, {
+        method: 'DELETE',
+        body: JSON.stringify({ urls }),
+      });
+      if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
+      if (!res.ok && res.status !== 207) {
+        const body = await res.json().catch(() => ({}));
+        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+      }
+      const body = await res.json();
+      return { success: true, data: body };
+    } catch (err) {
+      return { success: false, error: err.message ?? 'Delete failed.' };
+    }
   },
 };
 
 // ─────────────────────────────────────────────────────────────────────────────
-// NOTIFICATION SERVICE  (Talent — AWS SNS / Jaslin — GCP equivalent)
+// NOTIFICATION SERVICE  (AWS SNS)
 // ─────────────────────────────────────────────────────────────────────────────
 export const notifyService = {
   async subscribe(email, tags) {

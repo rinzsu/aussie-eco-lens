@@ -8,40 +8,11 @@
  *  ✓ API call with { urls, tags, operation: 1|0 }
  *  ✓ Full feedback: loading, success, error toasts
  */
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Sidebar from '../components/Sidebar';
 import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
 import { tagService } from '../services/api';
-
-const INITIAL_RECORDS = [
-  {
-    id: '#48293',
-    url: 'https://s3.amazonaws.com/ecolens/obs_001_kimberley_wallaby.jpg',
-    name: 'obs_001_kimberley_wallaby.jpg',
-    tags: [
-      { n: 'Rock Wallaby', c: { backgroundColor: '#fdd7a7', color: '#785c36' } },
-      { n: 'Kimberley',    c: { backgroundColor: '#e0e5cc', color: '#191d0e' } },
-    ],
-  },
-  {
-    id: '#48294',
-    url: 'https://s3.amazonaws.com/ecolens/obs_002_saltwater_croc.png',
-    name: 'obs_002_saltwater_croc.png',
-    tags: [
-      { n: 'Saltwater Crocodile', c: { backgroundColor: '#fdd7a7', color: '#785c36' } },
-    ],
-  },
-  {
-    id: '#48295',
-    url: 'https://s3.amazonaws.com/ecolens/obs_003_red_back_spider.jpg',
-    name: 'obs_003_red_back_spider.jpg',
-    tags: [
-      { n: 'Invertebrate', c: { backgroundColor: '#fdd7a7', color: '#785c36' } },
-      { n: 'Venomous',     c: { backgroundColor: '#ffdad6', color: '#93000a' } },
-    ],
-  },
-];
 
 const TAG_COLORS = [
   { backgroundColor: '#fdd7a7', color: '#785c36' },
@@ -54,16 +25,57 @@ function randomTagColor() {
   return TAG_COLORS[Math.floor(Math.random() * TAG_COLORS.length)];
 }
 
+function apiFileToRecord(f) {
+  return {
+    id: f.checksum,
+    url: f.fileUrl,
+    thumbnailUrl: f.thumbnailUrl ?? '',
+    name: f.filename,
+    tags: Object.keys(f.tags ?? {}).map(n => ({ n, c: randomTagColor() })),
+  };
+}
+
 export default function ManageTagsPage() {
   const { toast }    = useToast();
-  const [records,    setRecords]    = useState(INITIAL_RECORDS);
+  const [records,    setRecords]    = useState([]);
+  const [loading,    setLoading]    = useState(true);
+  const [loadError,  setLoadError]  = useState('');
   const [selected,   setSelected]   = useState({});
   const [tagInput,   setTagInput]   = useState('');
   const [operation,  setOperation]  = useState(1);  // 1=add, 0=remove
   const [applying,   setApplying]   = useState(false);
+  const [deleting,   setDeleting]   = useState(false);
+
+  useEffect(() => {
+    tagService.listFiles().then(result => {
+      if (result.success && result.data.length > 0) {
+        const loaded = result.data.map(f => ({
+          id:   f.id,
+          url:  f.fileUrl,
+          name: f.filename || f.id,
+          tags: Object.entries(f.tags || {}).map(([n]) => ({ n, c: randomTagColor() })),
+        }));
+        setRecords(loaded);
+      }
+    });
+  }, []);
 
   // Per-record inline add tag state
   const [inlineInputs, setInlineInputs] = useState({});
+
+  useEffect(() => {
+    let cancelled = false;
+    tagService.listFiles().then(result => {
+      if (cancelled) return;
+      setLoading(false);
+      if (result.success) {
+        setRecords(result.data.map(apiFileToRecord));
+      } else {
+        setLoadError(result.error ?? 'Failed to load files.');
+      }
+    });
+    return () => { cancelled = true; };
+  }, []);
 
   const selectedCount = Object.values(selected).filter(Boolean).length;
 
@@ -114,6 +126,24 @@ export default function ManageTagsPage() {
       toast.update(tid, 'success', `Tag "${val}" added.`);
     } else {
       toast.update(tid, 'error', result.error ?? 'Failed to add tag.');
+    }
+  };
+
+  // ── Bulk delete ─────────────────────────────────────────────────────────
+  const deleteSelected = async () => {
+    if (!window.confirm(`Permanently delete ${selectedCount} file${selectedCount > 1 ? 's' : ''} and their thumbnails? This cannot be undone.`)) return;
+    setDeleting(true);
+    const urls = records.filter(r => selected[r.id]).map(r => r.url);
+    const tid = toast.loading(`Deleting ${selectedCount} file${selectedCount > 1 ? 's' : ''}…`);
+    const result = await tagService.deleteFiles(urls);
+    setDeleting(false);
+    if (result.success) {
+      setRecords(prev => prev.filter(r => !selected[r.id]));
+      setSelected({});
+      const count = result.data?.deleted ?? selectedCount;
+      toast.update(tid, 'success', `${count} file${count !== 1 ? 's' : ''} deleted.`);
+    } else {
+      toast.update(tid, 'error', result.error ?? 'Delete failed.');
     }
   };
 
@@ -199,6 +229,26 @@ export default function ManageTagsPage() {
                   </span>
                 </div>
 
+                {/* Loading / error states */}
+                {loading && (
+                  <div style={{ padding: '48px 24px', textAlign: 'center', color: '#81756e' }}>
+                    <span className="material-symbols-outlined loading-spinner" style={{ fontSize: 32, display: 'block', marginBottom: 12 }}>progress_activity</span>
+                    Loading files…
+                  </div>
+                )}
+                {!loading && loadError && (
+                  <div style={{ padding: '48px 24px', textAlign: 'center', color: '#93000a' }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 32, display: 'block', marginBottom: 12 }}>error</span>
+                    {loadError}
+                  </div>
+                )}
+                {!loading && !loadError && records.length === 0 && (
+                  <div style={{ padding: '48px 24px', textAlign: 'center', color: '#81756e' }}>
+                    <span className="material-symbols-outlined" style={{ fontSize: 32, display: 'block', marginBottom: 12 }}>folder_open</span>
+                    No files found. Upload some images first.
+                  </div>
+                )}
+
                 {/* Records */}
                 {records.map((rec, i) => (
                   <div key={rec.id}
@@ -206,6 +256,18 @@ export default function ManageTagsPage() {
                     style={{ padding: 22, gap: 20, borderBottom: i < records.length - 1 ? '1px solid #f0ede9' : 'none', backgroundColor: selected[rec.id] ? '#fdf9f5' : 'transparent', transition: 'background-color 0.1s' }}>
                     <input type="checkbox" checked={!!selected[rec.id]} onChange={() => toggleSelect(rec.id)}
                       style={{ marginTop: 4, width: 18, height: 18, cursor: 'pointer', flexShrink: 0, accentColor: '#755a34' }} />
+
+                    {rec.thumbnailUrl ? (
+                      <img
+                        src={rec.thumbnailUrl}
+                        alt={rec.name}
+                        style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9' }}
+                      />
+                    ) : (
+                      <div style={{ width: 56, height: 56, borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                        <span className="material-symbols-outlined" style={{ fontSize: 24, color: '#d2c4bc' }}>image</span>
+                      </div>
+                    )}
 
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className="flex justify-between items-center flex-wrap gap-2">
@@ -333,6 +395,11 @@ export default function ManageTagsPage() {
             {applying ? 'Applying…' : 'Apply'}
           </button>
 
+          <button onClick={deleteSelected} disabled={deleting}
+            style={{ padding: '8px 20px', borderRadius: 9999, backgroundColor: deleting ? '#d2c4bc' : '#ba1a1a', color: '#ffffff', border: 'none', fontSize: 13, fontWeight: 700, cursor: deleting ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
+            {deleting ? 'Deleting…' : 'Delete'}
+          </button>
+
           <button onClick={() => setSelected({})}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.5)', padding: 0, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
             <span className="material-symbols-outlined" style={{ fontSize: 18 }}>close</span>
@@ -340,7 +407,7 @@ export default function ManageTagsPage() {
         </div>
       )}
 
-      <Footer />
+      <Footer className="md:ml-64" />
     </div>
   );
 }

@@ -82,7 +82,7 @@ export default function SearchPage() {
     }
 
     setSearching(true);
-    const tid = toast.loading('Searching…');
+    const tid = toast.loading(mode === 'file' ? 'Running ML identification…' : 'Searching…');
 
     let result;
     try {
@@ -103,6 +103,16 @@ export default function SearchPage() {
           break;
         case 'thumbnail':
           result = await queryService.searchByThumbnailUrl(query.trim());
+          if (result.success && result.data?.fileUrl) {
+            toast.update(tid, 'success', 'Full-size image found!');
+            setSearching(false);
+            window.open(result.data.fileUrl, '_blank');
+            return;
+          } else if (result.success && !result.data?.fileUrl) {
+            toast.update(tid, 'error', 'No matching file found for that thumbnail URL.');
+            setSearching(false);
+            return;
+          }
           break;
         case 'file':
           result = await queryService.searchByFile(queryFile);
@@ -116,7 +126,13 @@ export default function SearchPage() {
         toast.update(tid, 'success', `Search complete — ${count} result${count !== 1 ? 's' : ''} found.`);
         setResults(result.data);
         // Navigate to results page, passing data via state
-        navigate('/results', { state: { results: result.data, query, mode } });
+        navigate('/results', {
+          state: {
+            results: result.data,
+            query: mode === 'file' ? (queryFile?.name ?? 'uploaded file') : query,
+            mode,
+          },
+        });
       } else {
         toast.update(tid, 'error', result.error ?? 'Search failed. Please try again.');
       }
@@ -199,7 +215,7 @@ export default function SearchPage() {
                 {mode === 'file' ? (
                   <div>
                     <input ref={fileRef} type="file" style={{ display: 'none' }}
-                      accept="image/jpeg,image/png,image/webp,video/mp4"
+                      accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
                       onChange={handleFileChange} />
                     <div
                       onClick={() => fileRef.current?.click()}
@@ -317,7 +333,7 @@ export default function SearchPage() {
                   {mode === 'tags' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter tags with optional minimum counts. Example: <code style={{ backgroundColor: '#e4e2de', padding: '1px 4px', borderRadius: 3 }}>koala:3, wombat:2</code> — finds files with ≥3 koalas AND ≥2 wombats.</p>}
                   {mode === 'species' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter a species name (common or scientific). Returns all files containing at least one match.</p>}
                   {mode === 'thumbnail' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Paste a thumbnail URL to retrieve the corresponding full-size image URL.</p>}
-                  {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo or video. The AI will identify species, then find all matching database records. The file is <strong>not</strong> stored.</p>}
+                  {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo or video. Small files are sent directly; larger files are temporarily uploaded to S3 for search only (not stored in DB).</p>}
                 </div>
 
                 {/* Shortcut suggestions for tags/species */}
@@ -411,7 +427,7 @@ export default function SearchPage() {
           </section>
         </div>
       </main>
-      <Footer />
+      <Footer className="md:ml-64" />
     </div>
   );
 }
