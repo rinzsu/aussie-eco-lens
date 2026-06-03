@@ -43,6 +43,7 @@ export default function ResultsPage() {
         img: r.thumbnailUrl ?? r.fileUrl,
         thumbnailUrl: r.thumbnailUrl ?? null,
         fileUrl: r.fileUrl ?? '#',
+        isVideo: r.type === 'video' || (r.fileType ?? '').startsWith('video/'),
       }));
     }
     return DEMO_OBSERVATIONS;
@@ -142,7 +143,7 @@ export default function ResultsPage() {
             </div>
           </header>
 
-          {/* Grid */}
+          {/* Results */}
           {observations.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '80px 0', color: '#81756e' }}>
               <span className="material-symbols-outlined" style={{ fontSize: 64, display: 'block', marginBottom: 16 }}>search_off</span>
@@ -154,32 +155,84 @@ export default function ResultsPage() {
                 Back to Search
               </Link>
             </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3" style={{ gap: 24 }}>
-              {observations.map(obs => (
-                <ObservationCard
-                  key={obs.id}
-                  obs={obs}
-                  selected={!!selected[obs.id]}
-                  onSelect={() => toggleSelect(obs.id)}
-                  onDelete={() => handleDelete(obs)}
-                  onViewFull={() => setLightbox({ img: obs.fileUrl ?? obs.img, name: obs.name })}
-                  deleting={deleting}
-                />
-              ))}
+          ) : (() => {
+            const imageObs = observations.filter(o => !o.isVideo);
+            const videoObs  = observations.filter(o => o.isVideo);
+            return (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 48 }}>
 
-              {/* Upload CTA */}
-              <Link to="/upload"
-                className="flex flex-col items-center justify-center"
-                style={{ border: '2px dashed #d2c4bc', borderRadius: 12, minHeight: 380, padding: 32, color: '#4f453f', opacity: 0.65, textDecoration: 'none', transition: 'all 0.2s' }}
-                onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.backgroundColor = '#efeeea'; }}
-                onMouseLeave={e => { e.currentTarget.style.opacity = '0.65'; e.currentTarget.style.backgroundColor = 'transparent'; }}
-              >
-                <span className="material-symbols-outlined" style={{ fontSize: 40, marginBottom: 12 }}>add_photo_alternate</span>
-                <span style={{ fontSize: 14, fontWeight: 600 }}>Upload New Observation</span>
-              </Link>
-            </div>
-          )}
+                {/* Image thumbnail grid */}
+                {imageObs.length > 0 && (
+                  <section>
+                    <h3 style={{ fontFamily: 'Epilogue', fontSize: 20, fontWeight: 600, color: '#26170c', margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 20, fontVariationSettings: "'FILL' 1" }}>image</span>
+                      Images ({imageObs.length})
+                    </h3>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3" style={{ gap: 24 }}>
+                      {imageObs.map(obs => (
+                        <ObservationCard
+                          key={obs.id}
+                          obs={obs}
+                          selected={!!selected[obs.id]}
+                          onSelect={() => toggleSelect(obs.id)}
+                          onDelete={() => handleDelete(obs)}
+                          onViewFull={() => setLightbox({ img: obs.fileUrl ?? obs.img, name: obs.name })}
+                          deleting={deleting}
+                        />
+                      ))}
+
+                      {/* Upload CTA — only shown in image grid */}
+                      <Link to="/upload"
+                        className="flex flex-col items-center justify-center"
+                        style={{ border: '2px dashed #d2c4bc', borderRadius: 12, minHeight: 380, padding: 32, color: '#4f453f', opacity: 0.65, textDecoration: 'none', transition: 'all 0.2s' }}
+                        onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.backgroundColor = '#efeeea'; }}
+                        onMouseLeave={e => { e.currentTarget.style.opacity = '0.65'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                      >
+                        <span className="material-symbols-outlined" style={{ fontSize: 40, marginBottom: 12 }}>add_photo_alternate</span>
+                        <span style={{ fontSize: 14, fontWeight: 600 }}>Upload New Observation</span>
+                      </Link>
+                    </div>
+                  </section>
+                )}
+
+                {/* Video URL list */}
+                {videoObs.length > 0 && (
+                  <section>
+                    <h3 style={{ fontFamily: 'Epilogue', fontSize: 20, fontWeight: 600, color: '#26170c', margin: '0 0 20px', display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 20, fontVariationSettings: "'FILL' 1" }}>movie</span>
+                      Videos ({videoObs.length})
+                    </h3>
+                    <div style={{ backgroundColor: '#ffffff', borderRadius: 12, overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(61,43,31,0.04)' }}>
+                      {videoObs.map((obs, idx) => (
+                        <VideoRow
+                          key={obs.id}
+                          obs={obs}
+                          isLast={idx === videoObs.length - 1}
+                          selected={!!selected[obs.id]}
+                          onSelect={() => toggleSelect(obs.id)}
+                          onDelete={() => handleDelete(obs)}
+                          deleting={deleting}
+                        />
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {/* If only videos (no images), still show upload CTA */}
+                {imageObs.length === 0 && videoObs.length > 0 && (
+                  <Link to="/upload"
+                    className="flex items-center justify-center gap-3"
+                    style={{ border: '2px dashed #d2c4bc', borderRadius: 12, padding: '24px 32px', color: '#4f453f', opacity: 0.65, textDecoration: 'none', transition: 'all 0.2s' }}
+                    onMouseEnter={e => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.backgroundColor = '#efeeea'; }}
+                    onMouseLeave={e => { e.currentTarget.style.opacity = '0.65'; e.currentTarget.style.backgroundColor = 'transparent'; }}
+                  >
+                    <span className="material-symbols-outlined" style={{ fontSize: 28 }}>add_photo_alternate</span>
+                    <span style={{ fontSize: 14, fontWeight: 600 }}>Upload New Observation</span>
+                  </Link>
+                )}
+              </div>
+            );
+          })()}
         </div>
       </main>
 
@@ -198,6 +251,49 @@ export default function ResultsPage() {
       )}
 
       <Footer className="md:ml-64" />
+    </div>
+  );
+}
+
+function VideoRow({ obs, isLast, selected, onSelect, onDelete, deleting }) {
+  return (
+    <div style={{ borderBottom: isLast ? 'none' : '1px solid #f0ede9', padding: '16px 24px', backgroundColor: selected ? '#fdf9f5' : 'transparent', transition: 'background-color 0.1s' }}>
+      <div className="flex items-center gap-4">
+        {/* Checkbox */}
+        <input type="checkbox" checked={selected} onChange={onSelect}
+          style={{ width: 18, height: 18, accentColor: '#755a34', cursor: 'pointer', flexShrink: 0 }} />
+
+        {/* Icon */}
+        <span className="material-symbols-outlined" style={{ fontSize: 32, color: '#755a34', fontVariationSettings: "'FILL' 1", flexShrink: 0 }}>movie</span>
+
+        {/* Info */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <p style={{ fontSize: 14, fontWeight: 600, color: '#26170c', margin: '0 0 2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {obs.name}
+          </p>
+          {obs.tags.length > 0 && (
+            <div className="flex flex-wrap" style={{ gap: 4, marginBottom: 6 }}>
+              {obs.tags.map(tag => (
+                <span key={tag} style={{ fontSize: 11, fontWeight: 600, padding: '2px 7px', borderRadius: 9999, backgroundColor: '#efeeea', color: '#4f453f' }}>{tag}</span>
+              ))}
+            </div>
+          )}
+          <a href={obs.fileUrl} target="_blank" rel="noreferrer"
+            style={{ fontSize: 12, color: '#755a34', fontWeight: 500, wordBreak: 'break-all', textDecoration: 'none' }}
+            onMouseEnter={e => { e.currentTarget.style.textDecoration = 'underline'; }}
+            onMouseLeave={e => { e.currentTarget.style.textDecoration = 'none'; }}>
+            {obs.fileUrl}
+          </a>
+        </div>
+
+        {/* Delete */}
+        <button onClick={onDelete} disabled={deleting}
+          className="flex items-center gap-1"
+          style={{ padding: '8px 14px', backgroundColor: '#ffdad6', border: 'none', borderRadius: 8, fontSize: 12, fontWeight: 600, color: '#93000a', cursor: deleting ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
+          <span className="material-symbols-outlined" style={{ fontSize: 14 }}>delete</span>
+          Delete
+        </button>
+      </div>
     </div>
   );
 }
