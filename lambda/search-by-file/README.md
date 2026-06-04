@@ -39,18 +39,20 @@ This function invokes your ML Lambda with:
 }
 ```
 
-or `videoS3Key` for video.
+Images only (same as `ecolens-ml`). Video query files return 400.
 
 ## Deploy
 
-Lightweight zip (no torch — same deps as upload Lambda):
+Standards: [`../LAMBDA_STANDARDS.md`](../LAMBDA_STANDARDS.md) — Python **3.14**, **30 s** timeout, **x86_64**, cryptography layer.
 
 ```bash
 cd lambda/search-by-file
-pip install rsa pyasn1 -t package
-cp lambda_function.py package/
-cd package && zip -r ../search_by_file.zip . && cd ..
+./build-docker.sh
+# Upload search_by_file.zip to Lambda ecolens-search-by-file
 ```
+
+**Layer:** `arn:aws:lambda:ap-southeast-2:770693421928:layer:Klayers-p314-cryptography:1`  
+Do **not** bundle `rsa` / `pyasn1`.
 
 API Gateway: **POST** `/files/search/by-file`, **Lambda proxy**, **Cognito authorizer**, **binary media types** `multipart/form-data`.
 

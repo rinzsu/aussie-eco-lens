@@ -173,8 +173,8 @@ Browser (React SPA)
                               │
                     S3 ObjectCreated (uploads/)
                               ▼
-                 EventBridge rule → AWS Lambda (ecolens-ml)
-                 (model in S3 via LAMBDA_MODEL_PATH)
+                 EventBridge → ecolens-tag-species (P2-02 tagging)
+                 ecolens-ml = P2-03 model load only (invoked via testLoad / search-by-file)
                               ▼
                      Firebase Firestore (database)
 ```
@@ -194,8 +194,8 @@ Browser (React SPA)
 | Tag Mgmt Lambda | AWS | ⏳ Pending |
 | Delete Lambda | AWS | ⏳ Pending |
 | Notify Lambda + SNS | AWS | ⏳ Pending |
-| ML Tagging Lambda (`ecolens-ml`, container image) | AWS | ✅ Live |
-| EventBridge trigger (`uploads/` → `ecolens-ml`) | AWS | ✅ Live |
+| ML model Lambda (`ecolens-ml`, P2-03 container) | AWS | ✅ Live |
+| Species tagging (`ecolens-tag-species`, P2-02) | AWS | ✅ Live (teammate) |
 
 ---
 

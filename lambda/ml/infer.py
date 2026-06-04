@@ -34,7 +34,7 @@ def classify_image_file(path, model, device):
 
 
 def extract_video_frame(video_path, frame_index=0):
-    """Extract a single frame for model input (assignment: video = frame-based)."""
+    """Read one frame for P2-03 model-load test (not P2-02 1 fps tagging)."""
     import cv2
 
     cap = cv2.VideoCapture(video_path)

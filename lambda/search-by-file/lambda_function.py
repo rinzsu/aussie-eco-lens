@@ -1,7 +1,7 @@
 """
 P3-05 — POST /files/search/by-file
 
-1. Accept multipart query file (image/video)
+1. Accept multipart query file (image only)
 2. Run ML inference (Cloud Run URL from ML_INFER_URL) — query file NOT stored in Firestore
 3. Temp file on S3 (query-temp/) deleted after inference
 4. Search Firestore for DB files whose tags match detected species (AND logic)
@@ -20,64 +20,16 @@ from email import policy
 from email.parser import BytesParser
 
 import boto3
-import rsa
-from pyasn1.codec.ber import decoder as asn1_decoder
+
+from firestore_auth import get_access_token
 
 s3 = boto3.client('s3', region_name='ap-southeast-2')
 lambda_client = boto3.client('lambda', region_name='ap-southeast-2')
 BUCKET = os.environ.get('S3_BUCKET', 'ecolens-upload')
 ALLOWED_TYPES = {
     'image/jpeg', 'image/png', 'image/gif', 'image/webp',
-    'video/mp4', 'video/quicktime', 'video/x-msvideo',
 }
 TEMP_PREFIX = 'query-temp/'
-
-
-def create_jwt(sa_info):
-    now = int(time.time())
-    header = base64.urlsafe_b64encode(
-        json.dumps({'alg': 'RS256', 'typ': 'JWT'}).encode()
-    ).rstrip(b'=').decode()
-    payload = base64.urlsafe_b64encode(
-        json.dumps({
-            'iss': sa_info['client_email'],
-            'scope': 'https://www.googleapis.com/auth/datastore',
-            'aud': 'https://oauth2.googleapis.com/token',
-            'iat': now,
-            'exp': now + 3600,
-        }).encode()
-    ).rstrip(b'=').decode()
-    message = f'{header}.{payload}'.encode()
-    pem_lines = sa_info['private_key'].strip().split('\n')
-    der_bytes = base64.b64decode(''.join(l for l in pem_lines if '---' not in l))
-    pkcs8, _ = asn1_decoder.decode(der_bytes)
-    rsa_der = bytes(pkcs8[2])
-    pkcs1_pem = (
-        b'-----BEGIN RSA PRIVATE KEY-----\n'
-        + base64.b64encode(rsa_der)
-        + b'\n-----END RSA PRIVATE KEY-----'
-    )
-    private_key = rsa.PrivateKey.load_pkcs1(pkcs1_pem)
-    signature = base64.urlsafe_b64encode(
-        rsa.sign(message, private_key, 'SHA-256')
-    ).rstrip(b'=').decode()
-    return f'{header}.{payload}.{signature}'
-
-
-def get_access_token():
-    sa_info = json.loads(os.environ['FIRESTORE_CREDENTIALS'])
-    jwt = create_jwt(sa_info)
-    data = urllib.parse.urlencode({
-        'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
-        'assertion': jwt,
-    }).encode()
-    req = urllib.request.Request(
-        'https://oauth2.googleapis.com/token',
-        data=data,
-        headers={'Content-Type': 'application/x-www-form-urlencoded'},
-    )
-    with urllib.request.urlopen(req) as r:
-        return json.loads(r.read())['access_token']
 
 
 def get_header(event, name):
@@ -146,12 +98,10 @@ def infer_tags_ml_lambda(content_type, temp_s3_key):
     if not ml_lambda:
         raise ValueError('ML_LAMBDA_NAME is required')
 
-    is_video = content_type.startswith('video/')
-    payload = {'testLoad': True}
-    if is_video:
-        payload['videoS3Key'] = temp_s3_key
-    else:
-        payload['imageS3Key'] = temp_s3_key
+    if content_type.startswith('video/'):
+        raise ValueError('Video query files are not supported (images only)')
+
+    payload = {'testLoad': True, 'imageS3Key': temp_s3_key}
 
     resp = lambda_client.invoke(
         FunctionName=ml_lambda,
@@ -164,9 +114,13 @@ def infer_tags_ml_lambda(content_type, temp_s3_key):
         raise ValueError('ML lambda error: ' + raw[:500])
 
     tests = body.get('tests') or {}
-    pred = tests.get('video') if is_video else tests.get('image')
+    pred = tests.get('image')
     if not pred:
-        raise ValueError('ML lambda response missing tests image/video prediction')
+        raise ValueError('ML lambda response missing tests.image prediction')
+
+    tags = pred.get('tags')
+    if isinstance(tags, dict) and tags:
+        return {str(k): int(v) for k, v in tags.items() if int(v) > 0}
 
     species = pred.get('species')
     if not species:

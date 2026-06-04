@@ -21,6 +21,13 @@ _CACHED_MODEL = None
 _CACHED_DEVICE = None
 
 
+def _parse_s3_uri(uri):
+    parsed = urllib.parse.urlparse(uri)
+    if not parsed.netloc or not parsed.path:
+        raise ValueError('Invalid S3 URI: ' + uri)
+    return parsed.netloc, parsed.path.lstrip('/')
+
+
 def resolve_local_model_path():
     """Download (if needed) and return local path to model.pt."""
     global _CACHED_LOCAL_PATH
@@ -42,19 +49,13 @@ def resolve_local_model_path():
         key = raw.lstrip('/')
         local_path = os.path.join('/tmp', os.path.basename(key) or 'model.pt')
         s3.download_file(bucket, key, local_path)
+
     _CACHED_LOCAL_PATH = local_path
-    return local_path
-
-
-def _parse_s3_uri(uri):
-    parsed = urllib.parse.urlparse(uri)
-    if not parsed.netloc or not parsed.path:
-        raise ValueError('Invalid S3 URI: ' + uri)
-    return parsed.netloc, parsed.path.lstrip('/')
+    return _CACHED_LOCAL_PATH
 
 
 def load_species_model():
-    """Load PyTorch model; cached for warm Lambda invocations."""
+    """Load PyTorch species model; cached for warm Lambda invocations."""
     global _CACHED_MODEL, _CACHED_DEVICE
     if _CACHED_MODEL is not None:
         return _CACHED_MODEL, _CACHED_DEVICE
@@ -62,10 +63,7 @@ def load_species_model():
     import torch
 
     path = resolve_local_model_path()
-    if torch.cuda.is_available():
-        device = 'cuda'
-    else:
-        device = 'cpu'
+    device = 'cuda' if torch.cuda.is_available() else 'cpu'
 
     model = torch.load(path, map_location=device, weights_only=False)
     model.eval()

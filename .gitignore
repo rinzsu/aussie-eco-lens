@@ -9,3 +9,6 @@ lambda/ml/tagging_lambda.zip
 lambda/ml/__pycache__/
 lambda/search-by-file/package/
 lambda/search-by-file/__pycache__/
+
+# Assignment model weights (too large for GitHub; store in S3 — see AussieEcoLense/README.md)
+AussieEcoLense/*.pt
