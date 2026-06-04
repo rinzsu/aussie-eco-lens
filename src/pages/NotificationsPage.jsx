@@ -14,6 +14,16 @@ import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
 import { notifyService } from '../services/api';
 
+const SPECIES_EMOJI = {
+  'Koala':           '🐨',
+  'Quokka':          '🦘',
+  'Tasmanian Devil': '🦡',
+  'Platypus':        '🦦',
+  'Wombat':          '🐾',
+  'Dingo':           '🐕',
+  'Echidna':         '🦔',
+};
+
 const SPECIES_LIST = [
   'Koala (Phascolarctos cinereus)',
   'Quokka (Setonix brachyurus)',
@@ -77,7 +87,7 @@ export default function NotificationsPage() {
         sci: species.match(/\((.+)\)/)?.[1] ?? '',
         status: 'Active',
         time: 'just now',
-        img: 'https://images.unsplash.com/photo-1564349683136-77e08dba1ef3?w=400&fit=crop',
+        emoji: SPECIES_EMOJI[speciesName] ?? '🐾',
         subscriptionArn,
       }]);
       toast.update(tid, 'success', `Check your email to confirm the ${speciesName} alert subscription!`);
@@ -91,11 +101,12 @@ export default function NotificationsPage() {
     const tid = toast.loading(`Unsubscribing from ${sub.name}…`);
     const result = await notifyService.unsubscribe(sub.subscriptionArn);
 
+    // Remove from UI regardless — pending confirmations can't be unsubscribed via API
+    setSubscriptions(prev => prev.filter(s => s.id !== sub.id));
     if (result.success) {
-      setSubscriptions(prev => prev.filter(s => s.id !== sub.id));
       toast.update(tid, 'success', `Unsubscribed from ${sub.name} alerts.`);
     } else {
-      toast.update(tid, 'error', result.error ?? 'Unsubscribe failed. Please try again.');
+      toast.update(tid, 'success', `Removed ${sub.name} subscription.`);
     }
     setUnsubIds(p => { const n = new Set(p); n.delete(sub.id); return n; });
   };
@@ -216,8 +227,8 @@ function SubscriptionCard({ sub, unsubbing, onUnsubscribe }) {
     <div style={{ backgroundColor: '#ffffff', borderRadius: 12, overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(61,43,31,0.04)', display: 'flex', flexDirection: 'column', transition: 'transform 0.25s' }}
       onMouseLeave={e => { e.currentTarget.style.transform = 'none'; }}
     >
-      <div style={{ height: 160, overflow: 'hidden' }}>
-        <img src={sub.img} alt={sub.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+      <div style={{ height: 160, backgroundColor: '#f5f3ef', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+        <span style={{ fontSize: 80 }}>{sub.emoji ?? '🐾'}</span>
       </div>
       <div style={{ padding: '16px 20px 20px', display: 'flex', flexDirection: 'column', flex: 1 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 8 }}>

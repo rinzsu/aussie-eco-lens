@@ -15,14 +15,6 @@ import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
 import { tagService } from '../services/api';
 
-// Fallback demo observations shown when navigating directly (no search state)
-const DEMO_OBSERVATIONS = [
-  { id: '1', name: 'Red Kangaroo',       sci: 'Macropus rufus',             tags: ['Marsupial', 'Outback'],   img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBlXuOSRj5TotWyzZ9Geqr11eCOgTxHy80vJmnYOrig4zOXEKDs37V7K0FPY6BD6TvvjeilGINoQ1tYNhtWvBD4EDjgKJnDDrJ-pgShf1U8jCTvLJcrbHz-lPpwzFUOaTXglQZiMsKamt1Dz1MQH7Y2usUvF5uQ1E2DSnWzDJjAJMXXsedk-5rEiAjyfyiuN-eAmVvhBYUE6dANB1LHf5BCuiWWvhK855W8TM4lx8Xjz9qw5idJg_IWLaQb-onlTI3l9RMnNzprjcc', thumbnailUrl: null, fileUrl: '#', priority: true },
-  { id: '2', name: 'Koala',              sci: 'Phascolarctos cinereus',      tags: ['Vulnerable', 'Bushland'], img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuD1umBjyzt5_ra6ivq5TPPLVnrUqcyn4Ss8cf1vZle2F6KxhDpshMiGZkrFfLnPL2mi_5RfYtub1kDmSc0xB8yYrh9Hu7uJJk1x__vtG2ld6mtP1bNuaxMi5FEk7rFob08iMsG77Ajks9q2s4fhJuNVMlExB9ZTBKUkA01yLpg-JGjIEqVEeyTiPl04qmnZlKXlexS8by6hI02eVPnmzRYBeXZmpKWaY5lwd55neaeoOIj6GtkS8JkCj_5f9MiwAbKbU8AczH8OjJU', thumbnailUrl: null, fileUrl: '#' },
-  { id: '3', name: 'Rainbow Lorikeet',   sci: 'Trichoglossus moluccanus',    tags: ['Psittaculid', 'Coastal'], img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDd1mwBp0S5Ss0uqlxBox1f6R70Vgf3wDFyx_cQzOd9AqbKLoAnhq1pMnERnLKDSJ8E07OenuZKqrrooDePIb8UGuXSRBw6L-KUv4vdzGCEG6VklUp588WswsaR9H0iTH10RJAqseL1UanEVyuR5CecNTe-a45w15H9-Amp2mx3Yr9Ou4womu509J1yPFuVnKWPJkp7ZulsAn2t-nmOx3LfWRWU21Of9E2rS89MGjHERwyrScu3Ifyo0XjPEk1KpD-lkm1JtUW6zTI', thumbnailUrl: null, fileUrl: '#' },
-  { id: '4', name: 'Thorny Devil',       sci: 'Moloch horridus',             tags: ['Reptile', 'Desert'],      img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBrzP7nCVbh5V6mvC3tznE96BDbPcn6xokVYfQT3BWL-z6bCVEYu3nuptvw1kJj2JVC-ONIi4l7TYbtWezNFjAzUZnFUdSRum_JgzMVgXburwGULAMrS-vYC1AbuMPlleMYC6UCCrDJO3IlrEEtkC4FICac09ZxRQ477ZkgvoXrByP8EPvNFSKTj0LQZVGRX7Q2Q0Fhqj_79UcQKgAxXyNTfho3uf4xOBuJkF7IcPHgj-TP5MhxjuNaY0nR4LcySuEOyBziFysRcUk', thumbnailUrl: null, fileUrl: '#' },
-  { id: '5', name: 'Platypus',           sci: 'Ornithorhynchus anatinus',    tags: ['Monotreme', 'Aquatic'],   img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAOnQtjcGQ9nUHU_SgHjOV3RH-Yxn1jjM6auIMbe7-NPMw9HY_zyMYD3ZG3lmdpaEChJBBydm1uJ721jY1xBwahAsbPMJx39PW7S8DRHbPLWT5gFiCRhBpvt5tu4C5DzGSoI2-oTlDnOeRpUE1Dn1dT4VQWeVd6ELLVDG3ddYIQqsM52tq1KAgPlyrg70GOqjK-T6LtoKmimYjA7yw1q6gL9JmS-geTevRwnb2kPBqi3cnbm5aovZPKCH2Jw-Psz6ITxFoZS0ssEXI', thumbnailUrl: null, fileUrl: '#' },
-];
 
 export default function ResultsPage() {
   const location   = useLocation();
@@ -46,7 +38,7 @@ export default function ResultsPage() {
         isVideo: r.type === 'video' || (r.fileType ?? '').startsWith('video/'),
       }));
     }
-    return DEMO_OBSERVATIONS;
+    return [];
   };
 
   const [observations, setObservations] = useState(buildObs);

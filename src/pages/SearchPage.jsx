@@ -27,11 +27,6 @@ const speciesShortcuts = [
   { name: 'Ornithorhynchus', sub: 'Duck-billed Platypus', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuB7x5O37KW3oWLPmN20JsP7BgIzybq6-K-01l5XqgLx3u6x8so7VYCehjPmwYnbpI5TcUVaLHzqSP_mFnOTsKb7b9sN6kRyOwDesp8C-5FK31Fi9bp1AKOuQWtfEG9dZl28UiOIDXFRm2dgAIKQRRFu2iwj0WYZA0UEDnPnj9eD2uu0LLH0YXO9siTSGo-q9W2r_uMAKmeZgXsPy5kAFK2w6lAYM_BvdBrzEFHrIqIoYid15RuHSBIgMVwV-mi_W-b6EE6erhitpg0' },
 ];
 
-const recentFinds = [
-  { name: 'Phascolarctos cinereus', loc: 'Blue Mountains, NSW', status: 'VALIDATED', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuDL3D4fHdwaX_qJLSvM9h1JryQMVNXBYyNKp7ML8uGdKwsmu1oDVzguIG1A2M5LgSJSCCn-PcFpV4vezy8hwGHMQ-7FuNl4RDKqMfWH8i9eEpvLEoVATgT2Itm0FmuQxjgToOEUz4nLNc5cjLE2U2qorT1r2-UD7V_9R_3cUbjQevEFE925CUJWEz93ewzr3D-Ho61TzjlJAon8yHEUIXFZq5XOzckoL2lXBzjTGFI8tMXNuA81X883jbsvXpT8qBBjzjmBm9EEINM' },
-  { name: 'Setonix brachyurus',     loc: 'Rottnest Island, WA', status: 'VALIDATED', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuCOGtPx2aKkK8tJiYOIsKziBke1GQ69H6i5rBzjgOy8W3-3ZMq9LsuLRUScnw3A-JTYoeqkARiXDONMaXEup24gZdy20WAjmFVoJY1-2ANZiUpsKSeXkd1yWzJKjWvlDtjkgsTx980Avn0n0ELhZHmh_BtcaQ-Ik99SlPEwQFRVPHNR2zvQ4ueMYVLh_DSNVZ-yhAtnxzGw9MoRw7txDuTRFakAwzfLLb0_iJkBg52_rk3o0DGYzmrmVmpLkOvkD8S8JOCmTWSWxs4' },
-  { name: 'Vombatus ursinus',        loc: 'Wilsons Promontory, VIC', status: 'PENDING', img: 'https://lh3.googleusercontent.com/aida-public/AB6AXuA3ekgCeoyR-ZkU1Wdp8-oUslBZlySR9snIsFvyfTuZXNydkBevRhzeUt1AWILnUwmxy7M061FVEZ1pzj1hPhSSP-GNmp8Flq_zQHnsAwQ6-fIWOYNjronu169hi-ht1cqGbzPxaf-0MDTxW__Qm1stsDZQzWDCb-0C6MP6A4rExit228i-b9lWkxG0623NyOUjbmGCXNv5VwM7Su3bu0zcL_l3j-mMxKQ_yw1BWsCsUYHEqxR8jxx7ROP6khPZ4Z2n25YIUJxf3XY' },
-];
 
 /** Parse "koala:3, wombat:2" or "koala, wombat" into { koala:3, wombat:2 } */
 function parseTagQuery(raw) {
@@ -402,29 +397,6 @@ export default function SearchPage() {
             </aside>
           </div>
 
-          {/* Recent Finds */}
-          <section style={{ marginTop: 64, paddingTop: 48 }}>
-            <div className="flex justify-between items-end" style={{ marginBottom: 32 }}>
-              <div>
-                <h3 style={{ fontFamily: 'Epilogue', fontSize: 32, fontWeight: 600, color: '#26170c', margin: '0 0 4px' }}>Recent Field Finds</h3>
-                <p style={{ fontSize: 16, color: '#4f453f', margin: 0 }}>Validated observations from the last 24 hours.</p>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-3" style={{ gap: 24 }}>
-              {recentFinds.map((find, i) => (
-                <div key={i} style={{ backgroundColor: '#ffffff', borderRadius: 12, overflow: 'hidden', boxShadow: '0 4px 6px -1px rgba(61,43,31,0.04)' }}>
-                  <div style={{ height: 180, overflow: 'hidden' }}>
-                    <img src={find.img} alt={find.name} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  </div>
-                  <div style={{ padding: '16px 20px 20px' }}>
-                    <h4 style={{ fontFamily: 'Epilogue', fontSize: 16, fontWeight: 600, color: '#26170c', margin: '0 0 2px', fontStyle: 'italic' }}>{find.name}</h4>
-                    <p style={{ fontSize: 12, color: '#81756e', margin: '0 0 12px' }}>{find.loc}</p>
-                    <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 8px', borderRadius: 9999, backgroundColor: find.status === 'VALIDATED' ? '#e0e5cc' : '#fdd7a7', color: find.status === 'VALIDATED' ? '#191d0e' : '#785c36', letterSpacing: '0.04em' }}>{find.status}</span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
         </div>
       </main>
       <Footer className="md:ml-64" />
