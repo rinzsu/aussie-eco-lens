@@ -69,8 +69,26 @@ export default function UploadPage() {
       const err = validateFile(f);
       if (err) errors.push(err);
       else {
-        const previewUrl = f.type.startsWith('image/') ? URL.createObjectURL(f) : null;
-        valid.push({ id: crypto.randomUUID(), file: f, previewUrl, status: 'pending', progress: 0, result: null, error: null });
+        const id = crypto.randomUUID();
+        const entry = { id, file: f, previewUrl: null, status: 'pending', progress: 0, result: null, error: null };
+        if (f.type.startsWith('image/')) {
+          const reader = new FileReader();
+          reader.onload = e => {
+            const img = new Image();
+            img.onload = () => {
+              const canvas = document.createElement('canvas');
+              const MAX = 80;
+              const scale = Math.min(MAX / img.width, MAX / img.height, 1);
+              canvas.width  = img.width  * scale;
+              canvas.height = img.height * scale;
+              canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+              setQueue(prev => prev.map(q => q.id === id ? { ...q, previewUrl: canvas.toDataURL('image/jpeg', 0.7) } : q));
+            };
+            img.src = e.target.result;
+          };
+          reader.readAsDataURL(f);
+        }
+        valid.push(entry);
       }
     });
 
@@ -384,7 +402,7 @@ function QueueItem({ item, isLast, onRemove, onRetry }) {
       <div className="flex items-center gap-3">
         {previewUrl ? (
           <img src={previewUrl} alt={file.name}
-            style={{ width: 48, height: 48, borderRadius: 8, objectFit: 'cover', flexShrink: 0, border: '1px solid #e4e2de' }} />
+            style={{ width: 80, height: 80, borderRadius: 8, objectFit: 'cover', flexShrink: 0, border: '1px solid #e4e2de' }} />
         ) : (
           <FileTypeIcon type={file.type} />
         )}

@@ -27,7 +27,7 @@ function randomTagColor() {
 
 function apiFileToRecord(f) {
   return {
-    id: f.id || f.checksum,
+    id: f.checksum,
     url: f.fileUrl,
     thumbnailUrl: f.thumbnailUrl ?? '',
     name: f.filename,
@@ -46,20 +46,6 @@ export default function ManageTagsPage() {
   const [applying,   setApplying]   = useState(false);
   const [deleting,   setDeleting]   = useState(false);
   const [deletingId, setDeletingId] = useState(null);
-
-  useEffect(() => {
-    tagService.listFiles().then(result => {
-      if (result.success && result.data.length > 0) {
-        const loaded = result.data.map(f => ({
-          id:   f.id,
-          url:  f.fileUrl,
-          name: f.filename || f.id,
-          tags: Object.entries(f.tags || {}).map(([n]) => ({ n, c: randomTagColor() })),
-        }));
-        setRecords(loaded);
-      }
-    });
-  }, []);
 
   // Per-record inline add tag state
   const [inlineInputs, setInlineInputs] = useState({});
@@ -397,6 +383,10 @@ export default function ManageTagsPage() {
               disabled={applying}
               style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff' }}>
               {applying && operation === 0 ? 'Removing…' : '− Remove Tags'}
+            </button>
+            <button onClick={deleteSelected} disabled={deleting}
+              style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: deleting ? 'not-allowed' : 'pointer', backgroundColor: '#ba1a1a', color: '#ffffff' }}>
+              {deleting ? 'Deleting…' : 'Delete'}
             </button>
           </div>
 
