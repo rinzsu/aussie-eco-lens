@@ -45,6 +45,7 @@ export default function ManageTagsPage() {
   const [operation,  setOperation]  = useState(1);  // 1=add, 0=remove
   const [applying,   setApplying]   = useState(false);
   const [deleting,   setDeleting]   = useState(false);
+  const [deletingId, setDeletingId] = useState(null);
 
   useEffect(() => {
     tagService.listFiles().then(result => {
@@ -126,6 +127,21 @@ export default function ManageTagsPage() {
       toast.update(tid, 'success', `Tag "${val}" added.`);
     } else {
       toast.update(tid, 'error', result.error ?? 'Failed to add tag.');
+    }
+  };
+
+  // ── Single record delete ────────────────────────────────────────────────
+  const deleteSingle = async (record) => {
+    if (!window.confirm(`Delete "${record.name}"? This cannot be undone.`)) return;
+    setDeletingId(record.id);
+    const tid = toast.loading(`Deleting "${record.name}"…`);
+    const result = await tagService.deleteFiles([record.url]);
+    setDeletingId(null);
+    if (result.success) {
+      setRecords(prev => prev.filter(r => r.id !== record.id));
+      toast.update(tid, 'success', `"${record.name}" deleted.`);
+    } else {
+      toast.update(tid, 'error', result.error ?? 'Delete failed.');
     }
   };
 
@@ -262,12 +278,15 @@ export default function ManageTagsPage() {
                         src={rec.thumbnailUrl}
                         alt={rec.name}
                         style={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9' }}
+                        onError={e => {
+                          e.currentTarget.style.display = 'none';
+                          e.currentTarget.nextSibling.style.display = 'flex';
+                        }}
                       />
-                    ) : (
-                      <div style={{ width: 56, height: 56, borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                        <span className="material-symbols-outlined" style={{ fontSize: 24, color: '#d2c4bc' }}>image</span>
-                      </div>
-                    )}
+                    ) : null}
+                    <div style={{ width: 56, height: 56, borderRadius: 8, flexShrink: 0, backgroundColor: '#f0ede9', display: rec.thumbnailUrl ? 'none' : 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                      <span className="material-symbols-outlined" style={{ fontSize: 24, color: '#d2c4bc' }}>image</span>
+                    </div>
 
                     <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 10 }}>
                       <div className="flex justify-between items-center flex-wrap gap-2">
@@ -315,6 +334,13 @@ export default function ManageTagsPage() {
                           onMouseEnter={e => { e.currentTarget.style.textDecoration = 'underline'; }}
                           onMouseLeave={e => { e.currentTarget.style.textDecoration = 'none'; }}>
                           + Add
+                        </button>
+                        <button onClick={() => deleteSingle(rec)}
+                          disabled={deletingId === rec.id}
+                          style={{ fontSize: 12, fontWeight: 600, color: deletingId === rec.id ? '#d2c4bc' : '#ba1a1a', background: 'none', border: 'none', cursor: deletingId === rec.id ? 'not-allowed' : 'pointer', padding: 0, marginLeft: 8 }}
+                          onMouseEnter={e => { if (deletingId !== rec.id) e.currentTarget.style.textDecoration = 'underline'; }}
+                          onMouseLeave={e => { e.currentTarget.style.textDecoration = 'none'; }}>
+                          {deletingId === rec.id ? 'Deleting…' : 'Delete'}
                         </button>
                       </div>
                     </div>
