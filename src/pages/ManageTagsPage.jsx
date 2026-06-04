@@ -27,7 +27,7 @@ function randomTagColor() {
 
 function apiFileToRecord(f) {
   return {
-    id: f.checksum,
+    id: f.id || f.checksum,
     url: f.fileUrl,
     thumbnailUrl: f.thumbnailUrl ?? '',
     name: f.filename,
@@ -315,26 +315,8 @@ export default function ManageTagsPage() {
                         ))}
                       </div>
 
-                      {/* Inline add tag */}
+                      {/* Delete button */}
                       <div className="flex items-center gap-2">
-                        <input
-                          value={inlineInputs[rec.id] ?? ''}
-                          onChange={e => setInlineInputs(p => ({ ...p, [rec.id]: e.target.value }))}
-                          onKeyDown={e => { if (e.key === 'Enter') addInlineTag(rec.id); }}
-                          placeholder="Add a tag…"
-                          style={{
-                            fontSize: 12, padding: '5px 10px', borderRadius: 9999, border: '1px solid #d2c4bc',
-                            backgroundColor: '#f5f3ef', outline: 'none', width: 160,
-                          }}
-                          onFocus={e => { e.target.style.borderColor = '#26170c'; }}
-                          onBlur={e => { e.target.style.borderColor = '#d2c4bc'; }}
-                        />
-                        <button onClick={() => addInlineTag(rec.id)}
-                          style={{ fontSize: 12, fontWeight: 600, color: '#755a34', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-                          onMouseEnter={e => { e.currentTarget.style.textDecoration = 'underline'; }}
-                          onMouseLeave={e => { e.currentTarget.style.textDecoration = 'none'; }}>
-                          + Add
-                        </button>
                         <button onClick={() => deleteSingle(rec)}
                           disabled={deletingId === rec.id}
                           style={{ fontSize: 12, fontWeight: 600, color: deletingId === rec.id ? '#d2c4bc' : '#ba1a1a', background: 'none', border: 'none', cursor: deletingId === rec.id ? 'not-allowed' : 'pointer', padding: 0, marginLeft: 8 }}
@@ -390,8 +372,8 @@ export default function ManageTagsPage() {
         <div style={{
           position: 'fixed', bottom: 24, left: '50%', transform: 'translateX(-50%)',
           backgroundColor: '#26170c', borderRadius: 16, padding: '14px 20px',
-          boxShadow: '0 8px 32px rgba(38,23,12,0.24)', display: 'flex', alignItems: 'center', gap: 16,
-          zIndex: 100, minWidth: 440, maxWidth: '90vw',
+          boxShadow: '0 8px 32px rgba(38,23,12,0.24)', display: 'flex', alignItems: 'center', gap: 12,
+          zIndex: 100, minWidth: 400, maxWidth: '90vw',
         }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: '#ffffff', whiteSpace: 'nowrap' }}>
             {selectedCount} file{selectedCount > 1 ? 's' : ''} selected
@@ -400,31 +382,23 @@ export default function ManageTagsPage() {
           <input
             value={tagInput}
             onChange={e => setTagInput(e.target.value)}
-            onKeyDown={e => { if (e.key === 'Enter') applyBulk(); }}
+            onKeyDown={e => { if (e.key === 'Enter') { setOperation(1); applyBulk(); } }}
             placeholder="Tag name(s), comma-separated"
             style={{ flex: 1, fontSize: 13, padding: '8px 12px', borderRadius: 9999, border: 'none', outline: 'none', backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff', minWidth: 0 }}
           />
 
           <div className="flex gap-2" style={{ flexShrink: 0 }}>
-            <button onClick={() => setOperation(1)}
-              style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', backgroundColor: operation === 1 ? '#755a34' : 'rgba(255,255,255,0.12)', color: '#ffffff', transition: 'background-color 0.15s' }}>
-              + Add
+            <button onClick={() => { setOperation(1); setTimeout(applyBulk, 0); }}
+              disabled={applying}
+              style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', backgroundColor: '#755a34', color: '#ffffff' }}>
+              {applying && operation === 1 ? 'Adding…' : '+ Add Tags'}
             </button>
-            <button onClick={() => setOperation(0)}
-              style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', backgroundColor: operation === 0 ? '#ba1a1a' : 'rgba(255,255,255,0.12)', color: '#ffffff', transition: 'background-color 0.15s' }}>
-              − Remove
+            <button onClick={() => { setOperation(0); setTimeout(applyBulk, 0); }}
+              disabled={applying}
+              style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff' }}>
+              {applying && operation === 0 ? 'Removing…' : '− Remove Tags'}
             </button>
           </div>
-
-          <button onClick={applyBulk} disabled={applying}
-            style={{ padding: '8px 20px', borderRadius: 9999, backgroundColor: applying ? '#d2c4bc' : '#ffffff', color: '#26170c', border: 'none', fontSize: 13, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', flexShrink: 0, transition: 'background-color 0.15s' }}>
-            {applying ? 'Applying…' : 'Apply'}
-          </button>
-
-          <button onClick={deleteSelected} disabled={deleting}
-            style={{ padding: '8px 20px', borderRadius: 9999, backgroundColor: deleting ? '#d2c4bc' : '#ba1a1a', color: '#ffffff', border: 'none', fontSize: 13, fontWeight: 700, cursor: deleting ? 'not-allowed' : 'pointer', flexShrink: 0 }}>
-            {deleting ? 'Deleting…' : 'Delete'}
-          </button>
 
           <button onClick={() => setSelected({})}
             style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(255,255,255,0.5)', padding: 0, display: 'flex', alignItems: 'center', flexShrink: 0 }}>
