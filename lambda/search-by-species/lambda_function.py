@@ -17,6 +17,8 @@ import urllib.request
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
+from species_names import resolve_tag, tag_count
+
 
 def get_access_token():
     sa_info = json.loads(os.environ['FIRESTORE_CREDENTIALS'])
@@ -85,10 +87,14 @@ def lambda_handler(event, context):
         return cors_response(200, {})
 
     params  = event.get('queryStringParameters') or {}
-    species = params.get('species', '').strip().lower()
+    species_input = params.get('species', '').strip()
 
-    if not species:
+    if not species_input:
         return cors_response(400, {'error': 'Missing required query parameter: species'})
+
+    species = resolve_tag(species_input)
+    if not species:
+        return cors_response(400, {'error': f'Unknown or excluded species: {species_input}'})
 
     project_id = os.environ['GCP_PROJECT_ID']
     token      = get_access_token()
@@ -102,22 +108,16 @@ def lambda_handler(event, context):
         if 'mapValue' not in doc_tags:
             continue
 
-        doc_tag_map = doc_tags['mapValue'].get('fields', {})
-        # Case-insensitive lookup — stored tags may be mixed-case (e.g. Sus_scrofa)
-        # but the incoming query is already lowercased.
-        tag_value = next(
-            (v for k, v in doc_tag_map.items() if k.lower() == species),
-            {}
-        )
+        doc_tag_map = {}
+        for k, v in doc_tags['mapValue'].get('fields', {}).items():
+            if 'integerValue' in v:
+                doc_tag_map[k] = int(v['integerValue'])
+            elif 'doubleValue' in v:
+                doc_tag_map[k] = int(float(v['doubleValue']))
+            elif 'stringValue' in v:
+                doc_tag_map[k] = 1
 
-        if 'integerValue' in tag_value:
-            count = int(tag_value['integerValue'])
-        elif 'doubleValue' in tag_value:
-            count = int(tag_value['doubleValue'])
-        else:
-            continue
-
-        if count < 1:
+        if tag_count(doc_tag_map, species) < 1:
             continue
 
         file_url      = fields.get('fileUrl',      {}).get('stringValue', '')

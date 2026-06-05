@@ -22,6 +22,7 @@ from email.parser import BytesParser
 import boto3
 
 from firestore_auth import get_access_token
+from species_names import matches_tag_query, normalize_ml_tags
 
 s3 = boto3.client('s3', region_name='ap-southeast-2')
 lambda_client = boto3.client('lambda', region_name='ap-southeast-2')
@@ -117,7 +118,8 @@ def infer_tags_ml_lambda(content_type, temp_s3_key):
     if not isinstance(tags, dict):
         raise ValueError('ML lambda response missing tags dict')
 
-    return {str(k): int(v) for k, v in tags.items() if int(v) > 0}
+    raw = {str(k): int(v) for k, v in tags.items() if int(v) > 0}
+    return normalize_ml_tags(raw)
 
 
 def firestore_list_files(project_id, token):
@@ -174,16 +176,6 @@ def document_to_result(doc):
         'tags': tags,
         'name': filename,
     }
-
-
-def matches_tag_query(doc_tags, required):
-    """AND: each required species must appear with count >= required count."""
-    if not required:
-        return False
-    for species, min_count in required.items():
-        if doc_tags.get(species, 0) < min_count:
-            return False
-    return True
 
 
 def lambda_handler(event, context):

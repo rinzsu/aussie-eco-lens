@@ -2,6 +2,7 @@
 # Zip ecolens-tag-species (Python 3.14 — separate from ecolens-ml container).
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+LAMBDA_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 cd "$SCRIPT_DIR"
 
 rm -rf package tagging_lambda.zip
@@ -9,9 +10,9 @@ mkdir package
 
 docker run --rm --platform linux/amd64 \
   --entrypoint /bin/bash \
-  -v "$PWD":/var/task -w /var/task \
+  -v "$LAMBDA_ROOT":/var/lambda -w /var/lambda/tagging \
   public.ecr.aws/lambda/python:3.14 \
-  -c "pip install rsa pyasn1 -t package && cp lambda_function.py package/"
+  -c "pip install rsa pyasn1 -t package && cp lambda_function.py package/ && cp ../common/species_names.py package/"
 
 cd package
 zip -r ../tagging_lambda.zip . -x '*.pyc' -x '*__pycache__*'

@@ -9,6 +9,7 @@ mkdir "$SCRIPT_DIR/package"
 
 cp "$SCRIPT_DIR/lambda_function.py" "$SCRIPT_DIR/package/"
 cp "$LAMBDA_ROOT/common/firestore_auth.py" "$SCRIPT_DIR/package/"
+cp "$LAMBDA_ROOT/common/species_names.py" "$SCRIPT_DIR/package/"
 
 cd "$SCRIPT_DIR/package"
 zip -r ../search_by_file.zip . -x '*.pyc' -x '*__pycache__*'

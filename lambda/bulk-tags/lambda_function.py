@@ -20,6 +20,8 @@ import urllib.request
 import rsa
 from pyasn1.codec.ber import decoder as asn1_decoder
 
+from species_names import normalize_tag_list
+
 REGION = 'ap-southeast-2'
 
 S3_URL_RE = re.compile(
@@ -162,10 +164,9 @@ def lambda_handler(event, context):
     if operation not in (0, 1):
         return resp(400, {'error': 'operation must be 0 (remove) or 1 (add)'})
 
-    # Normalise tag names to lowercase so they always match stored tags
-    tags = [t.strip().lower() for t in tags if t.strip()]
+    tags = normalize_tag_list(tags)
     if not tags:
-        return resp(400, {'error': 'tags must be a non-empty array'})
+        return resp(400, {'error': 'No valid tags after normalization'})
 
     project_id = os.environ['GCP_PROJECT_ID']
     try:

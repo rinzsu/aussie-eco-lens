@@ -18,6 +18,8 @@ import boto3
 import rsa
 from pyasn1.codec.ber import decoder as asn1_decoder
 
+from species_names import normalize_ml_tags
+
 REGION = 'ap-southeast-2'
 UPLOAD_PREFIX = 'uploads/'
 THUMB_PREFIX = 'thumbnails/'
@@ -198,7 +200,8 @@ def process_object(bucket, key):
     else:
         return {'skipped': True, 'reason': 'unsupported type'}
 
-    tags, ml_file_type = infer_tags_ml(bucket, key)
+    raw_tags, ml_file_type = infer_tags_ml(bucket, key)
+    tags = normalize_ml_tags(raw_tags)
     file_type = ml_file_type or file_type
 
     file_url = public_s3_url(bucket, key)
