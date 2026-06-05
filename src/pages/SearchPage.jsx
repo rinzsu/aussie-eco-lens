@@ -132,7 +132,7 @@ export default function SearchPage() {
         toast.update(tid, 'error', result.error ?? 'Search failed. Please try again.');
       }
     } catch (err) {
-      toast.update(tid, 'error', 'An unexpected error occurred. Please try again.');
+      toast.update(tid, 'error', err?.message ?? 'An unexpected error occurred. Please try again.');
     } finally {
       setSearching(false);
     }

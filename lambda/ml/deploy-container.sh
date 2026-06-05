@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Build and push Lambda container image to ECR, then update function ecolens-ml.
-# Usage: ./deploy-container.sh [aws-account-id]
+# Build and push ecolens-ml container (Python 3.12 + megadetector). Other Lambdas unchanged.
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 LAMBDA_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
@@ -19,7 +18,6 @@ aws ecr describe-repositories --repository-names "$REPO" --region "$REGION" 2>/d
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "${ACCOUNT}.dkr.ecr.${REGION}.amazonaws.com"
 
-# Lambda requires a single-arch image manifest (not OCI index / provenance attestations).
 docker buildx build --platform linux/amd64 --provenance=false --sbom=false \
   -f "$SCRIPT_DIR/Dockerfile" -t "$IMAGE" --push "$LAMBDA_ROOT"
 
@@ -28,12 +26,11 @@ if aws lambda get-function --function-name "$FUNCTION" --region "$REGION" 2>/dev
   aws lambda wait function-updated --function-name "$FUNCTION" --region "$REGION"
   aws lambda update-function-configuration \
     --function-name "$FUNCTION" \
-    --timeout 60 \
+    --timeout 180 \
+    --memory-size 3008 \
+    --environment "Variables={S3_BUCKET=ecolens-upload,LAMBDA_MODEL_PATH=s3://ecolens-upload/models/model.pt,LAMBDA_MD_MODEL_PATH=s3://ecolens-upload/models/mdv5a.pt,MD_CONF_THRESH=0.05,SPECIES_CONF_THRESH=0.25}" \
     --region "$REGION"
-  echo "Updated $FUNCTION (timeout 60s; cryptography is bundled in the container image)"
+  echo "Updated $FUNCTION (Python 3.12 container, 180s, 10GB)"
 else
-  echo "Create the function in console first (Container image), or:"
-  echo "  aws lambda create-function --function-name $FUNCTION --package-type Image \\"
-  echo "    --code ImageUri=$IMAGE --role arn:aws:iam::${ACCOUNT}:role/<execution-role> \\"
-  echo "    --timeout 60 --memory-size 3008 --region $REGION"
+  echo "Create function first with container image $IMAGE"
 fi

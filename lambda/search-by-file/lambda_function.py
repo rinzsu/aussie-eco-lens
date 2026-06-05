@@ -101,7 +101,7 @@ def infer_tags_ml_lambda(content_type, temp_s3_key):
     if content_type.startswith('video/'):
         raise ValueError('Video query files are not supported (images only)')
 
-    payload = {'testLoad': True, 'imageS3Key': temp_s3_key}
+    payload = {'action': 'tag', 'bucket': BUCKET, 'key': temp_s3_key}
 
     resp = lambda_client.invoke(
         FunctionName=ml_lambda,
@@ -113,19 +113,11 @@ def infer_tags_ml_lambda(content_type, temp_s3_key):
     if resp.get('FunctionError'):
         raise ValueError('ML lambda error: ' + raw[:500])
 
-    tests = body.get('tests') or {}
-    pred = tests.get('image')
-    if not pred:
-        raise ValueError('ML lambda response missing tests.image prediction')
+    tags = body.get('tags')
+    if not isinstance(tags, dict):
+        raise ValueError('ML lambda response missing tags dict')
 
-    tags = pred.get('tags')
-    if isinstance(tags, dict) and tags:
-        return {str(k): int(v) for k, v in tags.items() if int(v) > 0}
-
-    species = pred.get('species')
-    if not species:
-        raise ValueError('ML lambda prediction missing species')
-    return {str(species): 1}
+    return {str(k): int(v) for k, v in tags.items() if int(v) > 0}
 
 
 def firestore_list_files(project_id, token):

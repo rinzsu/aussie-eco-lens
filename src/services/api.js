@@ -80,6 +80,53 @@ async function apiFetchMultipart(url, formData) {
   return response;
 }
 
+/** Turn HTTP status + API body into a user-facing message (not raw "HTTP 502"). */
+function humanizeApiError(status, body = {}, { context = 'default' } = {}) {
+  const raw = String(body.error ?? body.message ?? '').trim();
+  const isGeneric =
+    !raw ||
+    raw === 'Internal server error' ||
+    /^HTTP \d{3}$/.test(raw) ||
+    /^Search failed \(HTTP \d{3}\)\.$/.test(raw);
+
+  if (!isGeneric) {
+    if (raw.startsWith('ML inference failed:')) {
+      const detail = raw.slice('ML inference failed:'.length).trim();
+      return detail
+        ? `Species identification failed: ${detail}`
+        : 'Species identification failed. Please try again.';
+    }
+    return raw;
+  }
+
+  if (status === 502 || status === 504) {
+    if (context === 'ml-search') {
+      return 'Species identification timed out or the ML service is still starting (the first run after idle can take about 2 minutes). Please wait a moment and try again.';
+    }
+    return 'The server is temporarily unavailable. Please try again in a moment.';
+  }
+  if (status === 503) {
+    return 'Service is temporarily unavailable. Please try again shortly.';
+  }
+  if (status === 500) {
+    return 'Something went wrong on the server. Please try again.';
+  }
+  if (status === 400) {
+    return 'Invalid request. Please check your input and try again.';
+  }
+  return 'Request failed. Please try again.';
+}
+
+function humanizeNetworkError(err, context = 'default') {
+  const msg = err?.message ?? '';
+  if (msg === 'Failed to fetch' || msg.includes('NetworkError')) {
+    return context === 'ml-search'
+      ? 'Could not reach the search service. Check your connection and try again.'
+      : 'Network error. Check your connection and try again.';
+  }
+  return msg || 'An unexpected error occurred. Please try again.';
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // AUTH SERVICE  — AWS Cognito via Amplify v6
 // ─────────────────────────────────────────────────────────────────────────────
@@ -319,12 +366,12 @@ export const queryService = {
       if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+        return { success: false, error: humanizeApiError(res.status, body) };
       }
       const body = await res.json();
       return { success: true, data: body.results ?? [] };
     } catch (err) {
-      return { success: false, error: err.message ?? 'Search failed.' };
+      return { success: false, error: humanizeNetworkError(err) };
     }
   },
 
@@ -344,12 +391,12 @@ export const queryService = {
       if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        return { success: false, error: body.error ?? `Search failed (HTTP ${res.status}).` };
+        return { success: false, error: humanizeApiError(res.status, body) };
       }
       const body = await res.json();
       return { success: true, data: body.results ?? [] };
     } catch (err) {
-      return { success: false, error: err.message ?? 'Search failed.' };
+      return { success: false, error: humanizeNetworkError(err) };
     }
   },
 
@@ -365,12 +412,12 @@ export const queryService = {
       if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
-        return { success: false, error: body.error ?? `HTTP ${res.status}` };
+        return { success: false, error: humanizeApiError(res.status, body) };
       }
       const body = await res.json();
       return { success: true, data: { fileUrl: body.fileUrl } };
     } catch (err) {
-      return { success: false, error: err.message ?? 'Query failed.' };
+      return { success: false, error: humanizeNetworkError(err) };
     }
   },
 
@@ -389,7 +436,7 @@ export const queryService = {
         if (!res) return { success: false, error: 'Session expired. Please sign in again.' };
         const body = await res.json().catch(() => ({}));
         if (!res.ok) {
-          return { success: false, error: body.error ?? `HTTP ${res.status}` };
+          return { success: false, error: humanizeApiError(res.status, body, { context: 'ml-search' }) };
         }
         return { success: true, data: body.results ?? [] };
       }
@@ -406,7 +453,7 @@ export const queryService = {
       if (!initRes) return { success: false, error: 'Session expired. Please sign in again.' };
       const initBody = await initRes.json().catch(() => ({}));
       if (!initRes.ok) {
-        return { success: false, error: initBody.error ?? `HTTP ${initRes.status}` };
+        return { success: false, error: humanizeApiError(initRes.status, initBody, { context: 'ml-search' }) };
       }
       const presignedUrl = initBody.presignedUrl;
       const queryS3Key = initBody.queryS3Key;
@@ -426,11 +473,11 @@ export const queryService = {
       if (!runRes) return { success: false, error: 'Session expired. Please sign in again.' };
       const runBody = await runRes.json().catch(() => ({}));
       if (!runRes.ok) {
-        return { success: false, error: runBody.error ?? `HTTP ${runRes.status}` };
+        return { success: false, error: humanizeApiError(runRes.status, runBody, { context: 'ml-search' }) };
       }
       return { success: true, data: runBody.results ?? [] };
     } catch (err) {
-      return { success: false, error: err.message ?? 'Search by file failed.' };
+      return { success: false, error: humanizeNetworkError(err, 'ml-search') };
     }
   },
 };

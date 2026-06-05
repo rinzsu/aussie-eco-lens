@@ -5,3 +5,5 @@ opencv-python-headless
 boto3
 numpy
 onnx2torch
+megadetector
+tqdm

@@ -8,7 +8,7 @@ Query-only upload: AWS ML Lambda extracts species tags → search Firestore → 
 Small file path:
   FE multipart file → API Gateway → this Lambda
   → temp S3 query-temp/{uuid}/file (deleted after infer)
-  → invoke AWS Lambda `ML_LAMBDA_NAME` (default: `ecolens-ml`) with test payload
+  → invoke AWS Lambda `ML_LAMBDA_NAME` (default: `ecolens-ml`) with `action: tag`
 Large file path:
   FE asks initUpload → get presignedUrl + queryS3Key
   FE PUT file to query-temp/ directly
@@ -34,12 +34,13 @@ This function invokes your ML Lambda with:
 
 ```json
 {
-  "testLoad": true,
-  "imageS3Key": "query-temp/....jpg"
+  "action": "tag",
+  "bucket": "ecolens-upload",
+  "key": "query-temp/....jpg"
 }
 ```
 
-Images only (same as `ecolens-ml`). Video query files return 400.
+Returns `{ "tags": { "Hypsiprymnodon_moschatus": 1 }, "fileType": "image" }`. Images only; video query files return 400.
 
 ## Deploy
 
