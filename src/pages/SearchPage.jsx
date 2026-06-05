@@ -84,7 +84,7 @@ export default function SearchPage() {
       switch (mode) {
         case 'tags': {
           const tagCounts = {};
-          tagRows.forEach(r => { if (r.species.trim()) tagCounts[r.species.trim()] = Math.max(1, r.count || 1); });
+          tagRows.forEach(r => { if (r.species.trim()) tagCounts[r.species.trim().toLowerCase()] = Math.max(1, r.count || 1); });
           if (Object.keys(tagCounts).length === 0) {
             toast.update(tid, 'error', 'Enter at least one species name.');
             setSearching(false);
@@ -94,7 +94,7 @@ export default function SearchPage() {
           break;
         }
         case 'species':
-          result = await queryService.searchBySpecies(query.trim());
+          result = await queryService.searchBySpecies(query.trim().toLowerCase());
           break;
         case 'thumbnail':
           result = await queryService.searchByThumbnailUrl(query.trim());
@@ -325,7 +325,7 @@ export default function SearchPage() {
 
                 {/* Mode-specific helper text */}
                 <div style={{ padding: '10px 14px', backgroundColor: '#f5f3ef', borderRadius: 8, borderLeft: '3px solid #d2c4bc' }}>
-                  {mode === 'tags' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter tags with optional minimum counts. Example: <code style={{ backgroundColor: '#e4e2de', padding: '1px 4px', borderRadius: 3 }}>koala:3, wombat:2</code> — finds files with ≥3 koalas AND ≥2 wombats.</p>}
+                  {mode === 'tags' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter tags with optional minimum counts. Example: <code style={{ backgroundColor: '#e4e2de', padding: '1px 4px', borderRadius: 3 }}>cow:1, mammal:1</code> — finds files with ≥1 cow AND ≥1 mammal tag.</p>}
                   {mode === 'species' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter a species name (common or scientific). Returns all files containing at least one match.</p>}
                   {mode === 'thumbnail' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Paste a thumbnail URL to retrieve the corresponding full-size image URL.</p>}
                   {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo or video. Small files are sent directly; larger files are temporarily uploaded to S3 for search only (not stored in DB).</p>}
@@ -335,7 +335,7 @@ export default function SearchPage() {
                 {(mode === 'tags' || mode === 'species') && (
                   <div className="flex flex-wrap items-center" style={{ gap: 8 }}>
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#4f453f', marginRight: 4 }}>Quick search:</span>
-                    {['koala:2', 'dingo', 'wombat:1, echidna:1'].map(tag => (
+                    {['cow:1', 'bird:1', 'mammal:1, animal:1'].map(tag => (
                       <button key={tag} onClick={() => setQuery(tag)}
                         style={{ padding: '4px 12px', backgroundColor: '#e4e2de', color: '#4f453f', borderRadius: 9999, fontSize: 12, fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'background-color 0.2s' }}
                         onMouseEnter={e => { e.currentTarget.style.backgroundColor = '#d2c4bc'; }}
