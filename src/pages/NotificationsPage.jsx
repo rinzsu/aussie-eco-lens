@@ -49,12 +49,53 @@ export default function NotificationsPage() {
     try { return JSON.parse(localStorage.getItem('ecolens_subscriptions') ?? '[]'); }
     catch { return []; }
   });
-  const [species,  setSpecies]  = useState(SPECIES_LIST[0]);
-  const [email,    setEmail]    = useState(user?.email ?? '');
-  const [emailErr, setEmailErr] = useState('');
-  const [subbing,  setSubbing]  = useState(false);
-  const [unsubIds, setUnsubIds] = useState(new Set());  // IDs currently being unsubscribed
+  const [species,   setSpecies]   = useState(SPECIES_LIST[0]);
+  const [email,     setEmail]     = useState(user?.email ?? '');
+  const [emailErr,  setEmailErr]  = useState('');
+  const [subbing,   setSubbing]   = useState(false);
+  const [loadingSubs, setLoadingSubs] = useState(true);
+  const [unsubIds,  setUnsubIds]  = useState(new Set());  // IDs currently being unsubscribed
 
+  // Fetch active subscriptions from backend on mount; fall back to localStorage cache
+  useEffect(() => {
+    let cancelled = false;
+    const base = (import.meta.env.VITE_API_BASE_URL ?? '').trim().replace(/\/$/, '');
+    if (!base || !/^https?:\/\//i.test(base)) {
+      setLoadingSubs(false);
+      return;
+    }
+    (async () => {
+      try {
+        const { default: { fetchAuthSession } } = await import('aws-amplify/auth');
+        const session = await fetchAuthSession();
+        const token = session.tokens?.idToken?.toString() ?? session.tokens?.accessToken?.toString() ?? null;
+        const res = await fetch(`${base}/notifications/subscriptions`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        });
+        if (!cancelled && res.ok) {
+          const body = await res.json();
+          const fetched = (body.subscriptions ?? []).map((s, i) => ({
+            id: s.id ?? Date.now() + i,
+            name: s.tag ?? s.species ?? s.name ?? '',
+            sci: s.sci ?? '',
+            status: s.status ?? 'Active',
+            time: s.time ?? 'active',
+            emoji: SPECIES_EMOJI[s.tag ?? s.species ?? s.name ?? ''] ?? '🐾',
+            subscriptionArn: s.subscriptionArn ?? s.arn ?? null,
+          }));
+          setSubscriptions(fetched);
+          localStorage.setItem('ecolens_subscriptions', JSON.stringify(fetched));
+        }
+      } catch (_) {
+        // silently keep localStorage cache
+      } finally {
+        if (!cancelled) setLoadingSubs(false);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  // Persist to localStorage whenever subscriptions change
   useEffect(() => {
     localStorage.setItem('ecolens_subscriptions', JSON.stringify(subscriptions));
   }, [subscriptions]);
@@ -197,7 +238,12 @@ export default function NotificationsPage() {
               </span>
             </div>
 
-            {subscriptions.length === 0 ? (
+            {loadingSubs ? (
+              <div style={{ textAlign: 'center', padding: '60px 0', color: '#81756e' }}>
+                <span className="material-symbols-outlined loading-spinner" style={{ fontSize: 40, display: 'block', marginBottom: 12 }}>progress_activity</span>
+                <p style={{ fontSize: 14, margin: 0 }}>Loading subscriptions…</p>
+              </div>
+            ) : subscriptions.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '60px 0', color: '#81756e' }}>
                 <span className="material-symbols-outlined" style={{ fontSize: 56, display: 'block', marginBottom: 12 }}>notifications_off</span>
                 <p style={{ fontSize: 16, margin: 0 }}>No active subscriptions. Subscribe to a species above to get started.</p>

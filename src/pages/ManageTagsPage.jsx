@@ -302,6 +302,32 @@ export default function ManageTagsPage() {
                         ))}
                       </div>
 
+                      {/* Inline add tag */}
+                      <div className="flex items-center gap-2" style={{ marginTop: 4 }}>
+                        <input
+                          type="text"
+                          placeholder="Add a tag…"
+                          value={inlineInputs[rec.id] ?? ''}
+                          onChange={e => setInlineInputs(p => ({ ...p, [rec.id]: e.target.value }))}
+                          onKeyDown={e => { if (e.key === 'Enter') addInlineTag(rec.id); }}
+                          style={{
+                            flex: 1, fontSize: 12, padding: '5px 10px',
+                            borderRadius: 9999, border: '1.5px solid #d2c4bc',
+                            outline: 'none', backgroundColor: '#f5f3ef', maxWidth: 180,
+                          }}
+                          onFocus={e => { e.target.style.borderColor = '#26170c'; }}
+                          onBlur={e => { e.target.style.borderColor = '#d2c4bc'; }}
+                        />
+                        <button
+                          onClick={() => addInlineTag(rec.id)}
+                          style={{ fontSize: 12, fontWeight: 600, color: '#755a34', background: 'none', border: 'none', cursor: 'pointer', padding: '4px 8px', borderRadius: 9999, whiteSpace: 'nowrap' }}
+                          onMouseEnter={e => { e.currentTarget.style.backgroundColor = '#fdd7a7'; }}
+                          onMouseLeave={e => { e.currentTarget.style.backgroundColor = 'transparent'; }}
+                        >
+                          + Add
+                        </button>
+                      </div>
+
                       {/* Delete button */}
                       <div className="flex items-center gap-2">
                         <button onClick={() => deleteSingle(rec)}

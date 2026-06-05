@@ -1,17 +1,20 @@
 """
 ecolens-tag-species — S3-triggered ML tagging Lambda (P2-02).
 
-Triggered on new objects under uploads/.
-- Images: run Rekognition detect_labels directly from S3.
-- Videos: download, extract 1 frame/sec with OpenCV, run Rekognition on each frame.
-Detected tags are saved to Firestore files/{checksum}.tags (mapValue).
+Triggered on new objects under uploads/ via S3 EventBridge.
+
+Pipeline (uses the provided models, NOT AWS Rekognition):
+  Images  → invoke ecolens-ml { s3Key }           → species + confidence → Firestore
+  Videos  → download, extract 1 frame/sec (OpenCV)
+           → invoke ecolens-ml { imageBase64 } per frame
+           → aggregate species counts across frames → Firestore
 
 Environment variables:
-  S3_BUCKET              — e.g. ecolens-upload
-  GCP_PROJECT_ID         — GCP project ID
-  FIRESTORE_CREDENTIALS  — service account JSON
-  REKOGNITION_MODEL_ARN  — optional; if set, uses Rekognition Custom Labels model
-  SNS_TOPIC_ARN          — optional; if set, publishes species alerts to this SNS topic
+  S3_BUCKET                  — e.g. ecolens-upload
+  GCP_PROJECT_ID             — GCP project ID
+  FIRESTORE_CREDENTIALS      — service account JSON (stringified)
+  ML_LAMBDA_NAME             — name of the ecolens-ml Lambda (default: ecolens-ml)
+  ML_CONFIDENCE_THRESHOLD    — minimum confidence to accept a prediction (default: 0.3)
 """
 
 import base64
@@ -36,12 +39,15 @@ IMAGE_EXTENSIONS = {'.jpg', '.jpeg', '.png', '.gif', '.webp'}
 VIDEO_EXTENSIONS = {'.mp4', '.mov', '.avi', '.webm', '.mkv', '.qt'}
 
 s3 = boto3.client('s3', region_name=REGION)
-rekognition = boto3.client('rekognition', region_name=REGION)
+lambda_client = boto3.client('lambda', region_name=REGION)
 sns = boto3.client('sns', region_name=REGION)
+
 BUCKET = os.environ.get('S3_BUCKET', 'ecolens-upload')
+ML_LAMBDA_NAME = os.environ.get('ML_LAMBDA_NAME', 'ecolens-ml')
+CONFIDENCE_THRESHOLD = float(os.environ.get('ML_CONFIDENCE_THRESHOLD', '0.3'))
 
 
-# ── Firestore auth (same JWT approach as upload + thumbnail Lambdas) ──────────
+# ── Firestore auth ────────────────────────────────────────────────────────────
 
 def create_jwt(sa_info):
     now = int(time.time())
@@ -128,7 +134,7 @@ def firestore_patch_tags(project_id, checksum, tags, token, file_type, file_url,
         pass
 
 
-# ── Key helpers (same pattern as thumbnail Lambda) ────────────────────────────
+# ── Key helpers ───────────────────────────────────────────────────────────────
 
 def parse_upload_key(key):
     """uploads/{checksum}/{filename} -> (checksum, filename) or None."""
@@ -152,67 +158,74 @@ def is_image_key(key):
     return any(lower.endswith(ext) for ext in IMAGE_EXTENSIONS)
 
 
-# ── Rekognition helpers ───────────────────────────────────────────────────────
-
-def _rekognition_kwargs_s3(bucket, key):
-    kwargs = {
-        'Image': {'S3Object': {'Bucket': bucket, 'Name': key}},
-        'MaxLabels': 20,
-        'MinConfidence': 70,
-    }
-    model_arn = os.environ.get('REKOGNITION_MODEL_ARN', '').strip()
-    if model_arn:
-        kwargs['ProjectVersionArn'] = model_arn
-    return model_arn, kwargs
+def public_s3_url(bucket, key):
+    return f'https://{bucket}.s3.{REGION}.amazonaws.com/{key}'
 
 
-def _rekognition_kwargs_bytes(image_bytes):
-    kwargs = {
-        'Image': {'Bytes': image_bytes},
-        'MaxLabels': 20,
-        'MinConfidence': 70,
-    }
-    model_arn = os.environ.get('REKOGNITION_MODEL_ARN', '').strip()
-    if model_arn:
-        kwargs['ProjectVersionArn'] = model_arn
-    return model_arn, kwargs
+# ── ML inference via ecolens-ml Lambda ───────────────────────────────────────
+
+def invoke_ml_s3(s3_key):
+    """
+    Invoke ecolens-ml with an S3 key to classify an image.
+    Returns (species_str, confidence_float) or (None, 0.0) on failure.
+    """
+    payload = json.dumps({'s3Key': s3_key}).encode()
+    response = lambda_client.invoke(
+        FunctionName=ML_LAMBDA_NAME,
+        InvocationType='RequestResponse',
+        Payload=payload,
+    )
+    result = json.loads(response['Payload'].read())
+    if response.get('FunctionError'):
+        print(f'ecolens-ml error for {s3_key}: {result}')
+        return None, 0.0
+    return result.get('species'), float(result.get('confidence', 0))
 
 
-def _labels_to_tags(labels, is_custom):
-    tags = {}
-    if is_custom:
-        for label in labels:
-            name = label['Name'].lower()
-            tags[name] = tags.get(name, 0) + 1
-    else:
-        for label in labels:
-            name = label['Name'].lower()
-            count = max(len(label.get('Instances', [])), 1)
-            tags[name] = tags.get(name, 0) + count
-    return tags
+def invoke_ml_bytes(jpeg_bytes):
+    """
+    Invoke ecolens-ml with a raw JPEG frame encoded as base64.
+    Used for video frames — avoids writing temp objects to S3.
+    Returns (species_str, confidence_float) or (None, 0.0) on failure.
+    """
+    image_b64 = base64.b64encode(jpeg_bytes).decode()
+    payload = json.dumps({'imageBase64': image_b64}).encode()
+    response = lambda_client.invoke(
+        FunctionName=ML_LAMBDA_NAME,
+        InvocationType='RequestResponse',
+        Payload=payload,
+    )
+    result = json.loads(response['Payload'].read())
+    if response.get('FunctionError'):
+        print(f'ecolens-ml error for frame: {result}')
+        return None, 0.0
+    return result.get('species'), float(result.get('confidence', 0))
 
 
-def detect_labels_s3(bucket, key):
-    model_arn, kwargs = _rekognition_kwargs_s3(bucket, key)
-    if model_arn:
-        resp = rekognition.detect_custom_labels(**kwargs)
-        return _labels_to_tags(resp.get('CustomLabels', []), is_custom=True)
-    resp = rekognition.detect_labels(**kwargs)
-    return _labels_to_tags(resp.get('Labels', []), is_custom=False)
+# ── Image tagging ─────────────────────────────────────────────────────────────
+
+def tag_image(bucket, key):
+    """
+    Classify a single image using the provided model via ecolens-ml.
+    Returns { 'species_name': 1 } or {} if confidence is below threshold.
+    """
+    species, confidence = invoke_ml_s3(key)
+    if not species or confidence < CONFIDENCE_THRESHOLD:
+        print(f'image: skipped (confidence={confidence:.2f}) for {key}')
+        return {}
+    tag_name = species.lower()
+    print(f'image: {tag_name} ({confidence:.2f}) for {key}')
+    return {tag_name: 1}
 
 
-def detect_labels_bytes(image_bytes):
-    model_arn, kwargs = _rekognition_kwargs_bytes(image_bytes)
-    if model_arn:
-        resp = rekognition.detect_custom_labels(**kwargs)
-        return _labels_to_tags(resp.get('CustomLabels', []), is_custom=True)
-    resp = rekognition.detect_labels(**kwargs)
-    return _labels_to_tags(resp.get('Labels', []), is_custom=False)
+# ── Video tagging (1 frame/sec via OpenCV) ────────────────────────────────────
 
-
-# ── Video processing (1 frame/sec via OpenCV) ─────────────────────────────────
-
-def extract_and_tag_video(bucket, key):
+def tag_video(bucket, key):
+    """
+    Download video, extract 1 frame/sec, classify each frame via ecolens-ml.
+    Aggregates species counts: a species seen in 3 frames → count = 3.
+    Returns { 'species_name': count, ... }
+    """
     with tempfile.TemporaryDirectory() as tmp:
         local_video = os.path.join(tmp, 'video')
         s3.download_file(bucket, key, local_video)
@@ -229,17 +242,21 @@ def extract_and_tag_video(bucket, key):
             ret, frame = cap.read()
             if not ret:
                 break
+
             if frame_idx % frame_interval == 0:
                 ok, encoded = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 85])
                 if ok:
-                    frame_tags = detect_labels_bytes(encoded.tobytes())
-                    for name, count in frame_tags.items():
-                        aggregated[name] = aggregated.get(name, 0) + count
-                    frames_processed += 1
+                    species, confidence = invoke_ml_bytes(encoded.tobytes())
+                    if species and confidence >= CONFIDENCE_THRESHOLD:
+                        tag_name = species.lower()
+                        aggregated[tag_name] = aggregated.get(tag_name, 0) + 1
+                        print(f'video frame {frame_idx}: {tag_name} ({confidence:.2f})')
+                frames_processed += 1
+
             frame_idx += 1
 
         cap.release()
-        print(f'video: processed {frames_processed} frames (1/sec) from {key}')
+        print(f'video: {frames_processed} frames processed → {aggregated}')
         return aggregated
 
 
@@ -261,38 +278,36 @@ def publish_sns_alerts(tags):
                 Subject=f'New observation: {species}',
                 Message=f'A new file was uploaded containing "{species}". Log in to EcoLens to view it.',
             )
-            print('sns alert published for species:', species, '->', topic_arn)
+            print(f'SNS alert: {species} → {topic_arn}')
         except Exception as err:
-            print('sns publish failed for', species, str(err))
-
-
-def public_s3_url(bucket, key):
-    return f'https://{bucket}.s3.{REGION}.amazonaws.com/{key}'
+            print(f'SNS publish failed for {species}: {err}')
 
 
 # ── Main processing ───────────────────────────────────────────────────────────
 
 def process_object(bucket, key):
     if key.startswith(THUMB_PREFIX):
-        print('skip: thumbnail object', key)
+        print(f'skip: thumbnail {key}')
         return {'skipped': True, 'reason': 'thumbnail prefix'}
 
     parsed = parse_upload_key(key)
     if not parsed:
-        print('skip: not an uploads/ key', key)
+        print(f'skip: not an uploads/ key {key}')
         return {'skipped': True, 'reason': 'invalid key'}
 
     checksum, filename = parsed
 
     if is_video_key(key):
         file_type = 'video'
-        tags = extract_and_tag_video(bucket, key)
+        tags = tag_video(bucket, key)
     elif is_image_key(key):
         file_type = 'image'
-        tags = detect_labels_s3(bucket, key)
+        tags = tag_image(bucket, key)
     else:
-        print('skip: unsupported file type', key)
+        print(f'skip: unsupported type {key}')
         return {'skipped': True, 'reason': 'unsupported type'}
+
+    print(f'final tags for {checksum}: {tags}')
 
     file_url = public_s3_url(bucket, key)
     thumbnail_url = public_s3_url(bucket, THUMB_PREFIX + checksum + '/' + filename)
@@ -300,23 +315,22 @@ def process_object(bucket, key):
     project_id = os.environ['GCP_PROJECT_ID']
     token = get_access_token()
     firestore_patch_tags(project_id, checksum, tags, token, file_type, file_url, thumbnail_url)
-    print('tags saved to firestore:', checksum, tags)
+    print(f'Firestore updated: {checksum}')
 
-    publish_sns_alerts(tags)
+    if tags:
+        publish_sns_alerts(tags)
 
     return {'checksum': checksum, 'sourceKey': key, 'fileType': file_type, 'tags': tags}
 
 
 def parse_event(event):
-    """Return list of (bucket, key) from either S3 direct or EventBridge event format."""
-    # Direct S3 trigger format
+    """Return list of (bucket, key) from S3 direct trigger or EventBridge."""
     if 'Records' in event:
         return [
             (r['s3']['bucket']['name'],
              urllib.parse.unquote_plus(r['s3']['object']['key']))
             for r in event['Records']
         ]
-    # EventBridge format
     if event.get('source') == 'aws.s3':
         bucket = event['detail']['bucket']['name']
         key = urllib.parse.unquote_plus(event['detail']['object']['key'])
@@ -330,6 +344,6 @@ def lambda_handler(event, context):
         try:
             results.append(process_object(bucket, key))
         except Exception as err:
-            print('error processing', key, str(err))
+            print(f'error processing {key}: {err}')
             results.append({'key': key, 'error': str(err)})
     return {'processed': len(results), 'results': results}

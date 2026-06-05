@@ -335,12 +335,26 @@ export default function SearchPage() {
                 {(mode === 'tags' || mode === 'species') && (
                   <div className="flex flex-wrap items-center" style={{ gap: 8 }}>
                     <span style={{ fontSize: 12, fontWeight: 600, color: '#4f453f', marginRight: 4 }}>Quick search:</span>
-                    {['cow:1', 'bird:1', 'mammal:1, animal:1'].map(tag => (
-                      <button key={tag} onClick={() => setQuery(tag)}
+                    {['cow:1', 'bird:1', 'mammal:1, animal:1'].map(shortcut => (
+                      <button key={shortcut}
+                        onClick={() => {
+                          if (mode === 'species') {
+                            // species mode: just set the text query
+                            setQuery(shortcut.split(':')[0]);
+                          } else {
+                            // tags mode: parse "species:count, ..." into tagRows
+                            const parts = shortcut.split(',').map(s => s.trim()).filter(Boolean);
+                            const rows = parts.map(p => {
+                              const [sp, cnt] = p.split(':');
+                              return { id: crypto.randomUUID(), species: sp.trim(), count: parseInt(cnt, 10) || 1 };
+                            });
+                            setTagRows(rows);
+                          }
+                        }}
                         style={{ padding: '4px 12px', backgroundColor: '#e4e2de', color: '#4f453f', borderRadius: 9999, fontSize: 12, fontWeight: 600, border: 'none', cursor: 'pointer', transition: 'background-color 0.2s' }}
                         onMouseEnter={e => { e.currentTarget.style.backgroundColor = '#d2c4bc'; }}
                         onMouseLeave={e => { e.currentTarget.style.backgroundColor = '#e4e2de'; }}>
-                        {tag}
+                        {shortcut}
                       </button>
                     ))}
                   </div>

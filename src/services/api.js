@@ -58,7 +58,7 @@ async function apiFetch(url, options = {}) {
   if (response.status === 401) {
     // Token expired or invalid — sign out and redirect to login
     await cognitoSignOut().catch(() => {});
-    window.location.href = '/signup';
+    window.location.href = '/sign-up';
     return null;
   }
   return response;
@@ -74,7 +74,7 @@ async function apiFetchMultipart(url, formData) {
   });
   if (response.status === 401) {
     await cognitoSignOut().catch(() => {});
-    window.location.href = '/signup';
+    window.location.href = '/sign-up';
     return null;
   }
   return response;
