@@ -12,3 +12,6 @@ lambda/search-by-file/__pycache__/
 
 # Assignment model weights (too large for GitHub; store in S3 — see AussieEcoLense/README.md)
 AussieEcoLense/*.pt
+
+# Local architecture diagrams (personal reference only)
+docs/
