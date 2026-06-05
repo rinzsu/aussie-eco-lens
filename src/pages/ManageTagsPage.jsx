@@ -27,7 +27,7 @@ function randomTagColor() {
 
 function apiFileToRecord(f) {
   return {
-    id: f.checksum,
+    id: f.id ?? f.checksum,
     url: f.fileUrl,
     thumbnailUrl: f.thumbnailUrl ?? '',
     name: f.filename,
@@ -150,7 +150,8 @@ export default function ManageTagsPage() {
   };
 
   // ── Bulk apply ───────────────────────────────────────────────────────────
-  const applyBulk = async () => {
+  const applyBulk = async (op) => {
+    const opToUse = op !== undefined ? op : operation;
     const tags = tagInput.split(',').map(t => t.trim()).filter(Boolean);
     if (tags.length === 0) { toast.error('Enter at least one tag name.'); return; }
     if (selectedCount === 0) { toast.error('Select at least one file first.'); return; }
@@ -158,15 +159,15 @@ export default function ManageTagsPage() {
     setApplying(true);
     const selectedRecords = records.filter(r => selected[r.id]);
     const urls = selectedRecords.map(r => r.url);
-    const label = operation === 1 ? 'Adding' : 'Removing';
+    const label = opToUse === 1 ? 'Adding' : 'Removing';
     const tid = toast.loading(`${label} tag${tags.length > 1 ? 's' : ''} on ${selectedCount} file${selectedCount > 1 ? 's' : ''}…`);
 
-    const result = await tagService.bulkUpdateTags(urls, tags, operation);
+    const result = await tagService.bulkUpdateTags(urls, tags, opToUse);
     setApplying(false);
 
     if (result.success) {
       // Update UI
-      if (operation === 1) {
+      if (opToUse === 1) {
         setRecords(prev => prev.map(r => {
           if (!selected[r.id]) return r;
           const newTags = [...r.tags];
@@ -186,7 +187,7 @@ export default function ManageTagsPage() {
       setTagInput('');
       setSelected({});
       toast.update(tid, 'success',
-        `${operation === 1 ? 'Added' : 'Removed'} "${tags.join(', ')}" on ${selectedCount} file${selectedCount > 1 ? 's' : ''}.`
+        `${opToUse === 1 ? 'Added' : 'Removed'} "${tags.join(', ')}" on ${selectedCount} file${selectedCount > 1 ? 's' : ''}.`
       );
     } else {
       toast.update(tid, 'error', result.error ?? 'Bulk update failed.');
@@ -374,12 +375,12 @@ export default function ManageTagsPage() {
           />
 
           <div className="flex gap-2" style={{ flexShrink: 0 }}>
-            <button onClick={() => { setOperation(1); setTimeout(applyBulk, 0); }}
+            <button onClick={() => applyBulk(1)}
               disabled={applying}
               style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', backgroundColor: '#755a34', color: '#ffffff' }}>
               {applying && operation === 1 ? 'Adding…' : '+ Add Tags'}
             </button>
-            <button onClick={() => { setOperation(0); setTimeout(applyBulk, 0); }}
+            <button onClick={() => applyBulk(0)}
               disabled={applying}
               style={{ padding: '8px 14px', borderRadius: 9999, border: 'none', fontSize: 12, fontWeight: 700, cursor: applying ? 'not-allowed' : 'pointer', backgroundColor: 'rgba(255,255,255,0.12)', color: '#ffffff' }}>
               {applying && operation === 0 ? 'Removing…' : '− Remove Tags'}
