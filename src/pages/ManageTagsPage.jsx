@@ -92,7 +92,7 @@ export default function ManageTagsPage() {
 
   // ── Inline: add a tag to a single record ────────────────────────────────
   const addInlineTag = async (recordId) => {
-    const val = (inlineInputs[recordId] ?? '').trim();
+    const val = (inlineInputs[recordId] ?? '').trim().toLowerCase();
     if (!val) { toast.error('Enter a tag name.'); return; }
 
     const record = records.find(r => r.id === recordId);
@@ -152,7 +152,7 @@ export default function ManageTagsPage() {
   // ── Bulk apply ───────────────────────────────────────────────────────────
   const applyBulk = async (op) => {
     const opToUse = op !== undefined ? op : operation;
-    const tags = tagInput.split(',').map(t => t.trim()).filter(Boolean);
+    const tags = tagInput.split(',').map(t => t.trim().toLowerCase()).filter(Boolean);
     if (tags.length === 0) { toast.error('Enter at least one tag name.'); return; }
     if (selectedCount === 0) { toast.error('Select at least one file first.'); return; }
 

@@ -162,6 +162,11 @@ def lambda_handler(event, context):
     if operation not in (0, 1):
         return resp(400, {'error': 'operation must be 0 (remove) or 1 (add)'})
 
+    # Normalise tag names to lowercase so they always match stored tags
+    tags = [t.strip().lower() for t in tags if t.strip()]
+    if not tags:
+        return resp(400, {'error': 'tags must be a non-empty array'})
+
     project_id = os.environ['GCP_PROJECT_ID']
     try:
         token = _get_access_token()

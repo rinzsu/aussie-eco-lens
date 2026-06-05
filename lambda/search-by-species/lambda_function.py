@@ -103,7 +103,12 @@ def lambda_handler(event, context):
             continue
 
         doc_tag_map = doc_tags['mapValue'].get('fields', {})
-        tag_value   = doc_tag_map.get(species, {})
+        # Case-insensitive lookup — stored tags may be mixed-case (e.g. Sus_scrofa)
+        # but the incoming query is already lowercased.
+        tag_value = next(
+            (v for k, v in doc_tag_map.items() if k.lower() == species),
+            {}
+        )
 
         if 'integerValue' in tag_value:
             count = int(tag_value['integerValue'])
