@@ -139,6 +139,10 @@ def is_image_key(key):
     return any(lower.endswith(ext) for ext in IMAGE_EXTENSIONS)
 
 
+def is_video_key(key):
+    return any(key.lower().endswith(ext) for ext in VIDEO_EXTENSIONS)
+
+
 def public_s3_url(bucket, key):
     return f'https://{bucket}.s3.{REGION}.amazonaws.com/{key}'
 
@@ -164,6 +168,30 @@ def resize_and_compress(image_path):
     return encoded.tobytes()
 
 
+def extract_video_thumbnail(video_path):
+    """Extract the first readable frame from a video and return JPEG bytes."""
+    cap = cv2.VideoCapture(video_path)
+    thumb_bytes = None
+    for _ in range(30):  # try up to 30 frames in case early frames are blank
+        ret, frame = cap.read()
+        if not ret:
+            break
+        if frame is not None and frame.size > 0:
+            # Resize to MAX_WIDTH preserving aspect ratio
+            height, width = frame.shape[:2]
+            if width > MAX_WIDTH:
+                new_height = int(height * (MAX_WIDTH / width))
+                frame = cv2.resize(frame, (MAX_WIDTH, new_height), interpolation=cv2.INTER_AREA)
+            ok, encoded = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), JPEG_QUALITY])
+            if ok:
+                thumb_bytes = encoded.tobytes()
+                break
+    cap.release()
+    if thumb_bytes is None:
+        raise ValueError('Could not extract a frame from video')
+    return thumb_bytes
+
+
 def process_object(bucket, key):
     if key.startswith(THUMB_PREFIX):
         print('skip: thumbnail object', key)
@@ -174,18 +202,28 @@ def process_object(bucket, key):
         print('skip: not an uploads/ key', key)
         return {'skipped': True, 'reason': 'invalid key'}
 
-    if not is_image_key(key):
-        print('skip: not an image', key)
-        return {'skipped': True, 'reason': 'not image'}
+    is_image = is_image_key(key)
+    is_video = is_video_key(key)
+
+    if not is_image and not is_video:
+        print('skip: unsupported file type', key)
+        return {'skipped': True, 'reason': 'unsupported type'}
 
     checksum, filename = parsed
-    thumb_key = THUMB_PREFIX + checksum + '/' + filename
+    # Thumbnail is always saved as .jpg regardless of original extension
+    thumb_filename = filename.rsplit('.', 1)[0] + '.jpg' if is_video else filename
+    thumb_key = THUMB_PREFIX + checksum + '/' + thumb_filename
 
     with tempfile.TemporaryDirectory() as tmp:
         local_in = os.path.join(tmp, 'input')
         local_out = os.path.join(tmp, 'thumb.jpg')
         s3.download_file(bucket, key, local_in)
-        thumb_bytes = resize_and_compress(local_in)
+
+        if is_video:
+            thumb_bytes = extract_video_thumbnail(local_in)
+        else:
+            thumb_bytes = resize_and_compress(local_in)
+
         with open(local_out, 'wb') as f:
             f.write(thumb_bytes)
         s3.upload_file(
