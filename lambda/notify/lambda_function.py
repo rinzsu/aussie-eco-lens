@@ -13,7 +13,6 @@ import json
 import re
 import boto3
 
-from species_names import normalize_tag_list
 
 REGION = 'ap-southeast-2'
 sns = boto3.client('sns', region_name=REGION)
@@ -48,9 +47,10 @@ def handle_subscribe(event):
     if not isinstance(tags, list) or not tags:
         return resp(400, {'error': 'tags must be a non-empty array'})
 
-    tags = normalize_tag_list(tags)
+    # Use tags as-is (already canonical common names from the UI dropdown)
+    tags = [t.strip().lower() for t in tags if t.strip()]
     if not tags:
-        return resp(400, {'error': 'No valid tags after normalization'})
+        return resp(400, {'error': 'No valid tags provided'})
 
     subscription_arns = {}
     errors = {}

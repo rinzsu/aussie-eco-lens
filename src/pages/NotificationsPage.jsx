@@ -12,27 +12,43 @@ import Sidebar from '../components/Sidebar';
 import Footer from '../components/Footer';
 import { useToast } from '../components/Toast';
 import { useAuth } from '../context/AuthContext';
-import { notifyService } from '../services/api';
+import { notifyService, tagService } from '../services/api';
 
-const SPECIES_EMOJI = {
-  'Koala':           '🐨',
-  'Quokka':          '🦘',
-  'Tasmanian Devil': '🦡',
-  'Platypus':        '🦦',
-  'Wombat':          '🐾',
-  'Dingo':           '🐕',
-  'Echidna':         '🦔',
+// tag value (lowercase) → { display, sci, emoji }
+const KNOWN_SPECIES = {
+  'australian brushturkey':   { display: 'Australian Brushturkey',     sci: 'Alectura lathami',            emoji: '🦃' },
+  'cattle':                   { display: 'Cattle',                     sci: 'Bos taurus',                  emoji: '🐄' },
+  'dog':                      { display: 'Dog',                        sci: 'Canis familiaris',             emoji: '🐕' },
+  'dingo':                    { display: 'Dingo',                      sci: 'Canis lupus dingo',            emoji: '🐕' },
+  'southern cassowary':       { display: 'Southern Cassowary',         sci: 'Casuarius casuarius',         emoji: '🦤' },
+  'cassowary':                { display: 'Southern Cassowary',         sci: 'Casuarius casuarius',         emoji: '🦤' },
+  'cat':                      { display: 'Cat',                        sci: 'Felis catus',                  emoji: '🐈' },
+  'chowchilla':               { display: 'Chowchilla',                 sci: 'Orthonyx spaldingii',          emoji: '🐦' },
+  'musky rat-kangaroo':       { display: 'Musky Rat-Kangaroo',         sci: 'Hypsiprymnodon moschatus',     emoji: '🦘' },
+  'orange-footed scrubfowl':  { display: 'Orange-footed Scrubfowl',   sci: 'Megapodius reinwardt',         emoji: '🐦' },
+  'megapodius reinwardt':     { display: 'Orange-footed Scrubfowl',   sci: 'Megapodius reinwardt',         emoji: '🐦' },
+  'long-nosed bandicoot':     { display: 'Long-nosed Bandicoot',       sci: 'Perameles nasuta',             emoji: '🐾' },
+  'pig':                      { display: 'Pig',                        sci: 'Sus scrofa',                   emoji: '🐷' },
+  'wild boar':                { display: 'Wild Boar',                  sci: 'Sus scrofa',                   emoji: '🐗' },
+  'red-legged pademelon':     { display: 'Red-legged Pademelon',       sci: 'Thylogale stigmatica',         emoji: '🦘' },
+  'thylogale stigmatica':     { display: 'Red-legged Pademelon',       sci: 'Thylogale stigmatica',         emoji: '🦘' },
+  'giant white-tailed rat':   { display: 'Giant White-tailed Rat',     sci: 'Uromys caudimaculatus',        emoji: '🐀' },
+  'uromys caudimaculatus':    { display: 'Giant White-tailed Rat',     sci: 'Uromys caudimaculatus',        emoji: '🐀' },
+  'koala':                    { display: 'Koala',                      sci: 'Phascolarctos cinereus',       emoji: '🐨' },
+  'quokka':                   { display: 'Quokka',                     sci: 'Setonix brachyurus',           emoji: '🦘' },
+  'tasmanian devil':          { display: 'Tasmanian Devil',            sci: 'Sarcophilus harrisii',         emoji: '🦡' },
+  'platypus':                 { display: 'Platypus',                   sci: 'Ornithorhynchus anatinus',     emoji: '🦦' },
+  'wombat':                   { display: 'Wombat',                     sci: 'Vombatus ursinus',             emoji: '🐾' },
+  'echidna':                  { display: 'Echidna',                    sci: 'Tachyglossus aculeatus',       emoji: '🦔' },
 };
 
-const SPECIES_LIST = [
-  'Koala (Phascolarctos cinereus)',
-  'Quokka (Setonix brachyurus)',
-  'Tasmanian Devil (Sarcophilus harrisii)',
-  'Platypus (Ornithorhynchus anatinus)',
-  'Wombat (Vombatus ursinus)',
-  'Dingo (Canis lupus dingo)',
-  'Echidna (Tachyglossus aculeatus)',
-];
+function getSpeciesInfo(tag) {
+  return KNOWN_SPECIES[tag.toLowerCase()] ?? {
+    display: tag.charAt(0).toUpperCase() + tag.slice(1),
+    sci: '',
+    emoji: '🐾',
+  };
+}
 
 
 function statusStyle(status) {
@@ -49,7 +65,8 @@ export default function NotificationsPage() {
     try { return JSON.parse(localStorage.getItem('ecolens_subscriptions') ?? '[]'); }
     catch { return []; }
   });
-  const [species,   setSpecies]   = useState(SPECIES_LIST[0]);
+  const [speciesList, setSpeciesList] = useState([]);
+  const [species,   setSpecies]   = useState('');
   const [email,     setEmail]     = useState(user?.email ?? '');
   const [emailErr,  setEmailErr]  = useState('');
   const [subbing,   setSubbing]   = useState(false);
@@ -100,6 +117,46 @@ export default function NotificationsPage() {
     localStorage.setItem('ecolens_subscriptions', JSON.stringify(subscriptions));
   }, [subscriptions]);
 
+  // Load all unique tags from existing files + merge with known species list
+  useEffect(() => {
+    (async () => {
+      try {
+        // Start with all known species
+        const tagSet = new Set(Object.keys(KNOWN_SPECIES));
+
+        // Add any tags from uploaded files
+        const result = await tagService.listFiles();
+        if (result.success && Array.isArray(result.data)) {
+          result.data.forEach(f => {
+            Object.keys(f.tags ?? {}).forEach(t => tagSet.add(t.toLowerCase()));
+          });
+        }
+
+        // Deduplicate by display name (e.g. both 'thylogale stigmatica' and 'red-legged pademelon' → same)
+        const seen = new Set();
+        const items = [];
+        Array.from(tagSet).sort().forEach(tag => {
+          const info = getSpeciesInfo(tag);
+          const key = info.display.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push({ tag, ...info });
+          }
+        });
+        items.sort((a, b) => a.display.localeCompare(b.display));
+
+        setSpeciesList(items);
+        if (items.length > 0) setSpecies(items[0].tag);
+      } catch (_) {
+        // fallback to known species only
+        const items = Object.entries(KNOWN_SPECIES).map(([tag, info]) => ({ tag, ...info }));
+        items.sort((a, b) => a.display.localeCompare(b.display));
+        setSpeciesList(items);
+        if (items.length > 0) setSpecies(items[0].tag);
+      }
+    })();
+  }, []);
+
   const handleSubscribe = async (e) => {
     e.preventDefault();
 
@@ -109,14 +166,15 @@ export default function NotificationsPage() {
     setEmailErr('');
 
     // Check duplicate
-    const speciesName = species.split(' (')[0];
-    if (subscriptions.some(s => s.name.toLowerCase() === speciesName.toLowerCase())) {
-      toast.info(`You're already subscribed to ${speciesName} alerts.`);
+    const info = getSpeciesInfo(species);
+    const speciesName = species; // raw tag value sent to backend
+    if (subscriptions.some(s => s.tag === speciesName)) {
+      toast.info(`You're already subscribed to ${info.display} alerts.`);
       return;
     }
 
     setSubbing(true);
-    const tid = toast.loading(`Subscribing to ${speciesName} alerts…`);
+    const tid = toast.loading(`Subscribing to ${info.display} alerts…`);
     const result = await notifyService.subscribe(email, speciesName);
     setSubbing(false);
 
@@ -124,14 +182,15 @@ export default function NotificationsPage() {
       const subscriptionArn = result.data?.subscriptionArns?.[speciesName] ?? null;
       setSubscriptions(prev => [...prev, {
         id: Date.now(),
-        name: speciesName,
-        sci: species.match(/\((.+)\)/)?.[1] ?? '',
+        tag: speciesName,
+        name: info.display,
+        sci: info.sci,
         status: 'Active',
         time: 'just now',
-        emoji: SPECIES_EMOJI[speciesName] ?? '🐾',
+        emoji: info.emoji,
         subscriptionArn,
       }]);
-      toast.update(tid, 'success', `Check your email to confirm the ${speciesName} alert subscription!`);
+      toast.update(tid, 'success', `Check your email to confirm the ${info.display} alert subscription!`);
     } else {
       toast.update(tid, 'error', result.error ?? 'Subscription failed. Please try again.');
     }
@@ -186,7 +245,13 @@ export default function NotificationsPage() {
                   style={{ width: '100%', backgroundColor: '#f5f3ef', borderTop: 'none', borderLeft: 'none', borderRight: 'none', borderBottom: '2px solid #d2c4bc', padding: '12px 8px', fontSize: 16, borderRadius: '6px 6px 0 0', outline: 'none', cursor: 'pointer' }}
                   onFocus={e => { e.target.style.borderBottomColor = '#26170c'; }}
                   onBlur={e => { e.target.style.borderBottomColor = '#d2c4bc'; }}>
-                  {SPECIES_LIST.map(s => <option key={s}>{s}</option>)}
+                  {speciesList.length > 0
+                    ? speciesList.map(s => (
+                        <option key={s.tag} value={s.tag}>
+                          {s.display}{s.sci ? ` (${s.sci})` : ''}
+                        </option>
+                      ))
+                    : <option value="">Loading species…</option>}
                 </select>
               </div>
 
