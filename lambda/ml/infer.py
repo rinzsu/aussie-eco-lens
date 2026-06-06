@@ -17,6 +17,10 @@ from species_classes import SPECIES_CLASSES
 MD_ANIMAL_CATEGORY = '1'
 EXCLUDED_SPECIES = {'Homo_sapiens'}
 
+# Module-level cache — MegaDetector is loaded once per Lambda container lifecycle.
+# Without this, tag_video_file reloads the model for every frame, causing OOM.
+_md_detector = None
+
 TRANSFORM = transforms.Compose([
     transforms.Resize((480, 480)),
     transforms.ToTensor(),
@@ -53,15 +57,22 @@ def classify_image_file(path, model, device):
 
 
 def _run_megadetector(image_path, md_path):
-    from megadetector.detection import run_detector_batch
+    global _md_detector
 
-    batch = run_detector_batch.load_and_run_detector_batch(
-        image_file_names=[image_path],
-        model_file=md_path,
+    # Load detector once and reuse — avoids reloading model for every video frame
+    if _md_detector is None:
+        from megadetector.detection.run_detector import load_detector
+        _md_detector = load_detector(md_path)
+
+    # Call detector directly (load_and_run_detector_batch expects a string path,
+    # not a PTDetector object, so we bypass it here)
+    img = Image.open(image_path).convert('RGB')
+    result = _md_detector.generate_detections_one_image(
+        img,
+        image_id=image_path,
+        detection_threshold=_md_conf_threshold(),
     )
-    if not batch:
-        return []
-    return batch[0].get('detections') or []
+    return result.get('detections') or []
 
 
 def _animal_crops(image_path, md_path):
