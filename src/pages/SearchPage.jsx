@@ -142,9 +142,16 @@ export default function SearchPage() {
 
   const handleFileChange = (e) => {
     const f = e.target.files?.[0];
-    if (f) {
+    if (!f) {
+      e.target.value = '';
+      return;
+    }
+    if (f.type.startsWith('image/')) {
       setQueryFile(f);
       toast.info(`"${f.name}" selected for visual search.`);
+    } else {
+      setQueryFile(null);
+      toast.error('Only images are accepted (JPEG, PNG, WebP, GIF). Videos are not supported for search by file.');
     }
     e.target.value = '';
   };
@@ -210,7 +217,7 @@ export default function SearchPage() {
                 {mode === 'file' ? (
                   <div>
                     <input ref={fileRef} type="file" style={{ display: 'none' }}
-                      accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime"
+                      accept="image/jpeg,image/png,image/webp,image/gif"
                       onChange={handleFileChange} />
                     <div
                       onClick={() => fileRef.current?.click()}
@@ -328,7 +335,7 @@ export default function SearchPage() {
                   {mode === 'tags' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter tags with optional minimum counts. Example: <code style={{ backgroundColor: '#e4e2de', padding: '1px 4px', borderRadius: 3 }}>cow:1, mammal:1</code> — finds files with ≥1 cow AND ≥1 mammal tag.</p>}
                   {mode === 'species' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Enter a species name (common or scientific). Returns all files containing at least one match.</p>}
                   {mode === 'thumbnail' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Paste a thumbnail URL to retrieve the corresponding full-size image URL.</p>}
-                  {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo or video. Small files are sent directly; larger files are temporarily uploaded to S3 for search only (not stored in DB).</p>}
+                  {mode === 'file' && <p style={{ fontSize: 12, color: '#4f453f', margin: 0 }}>Upload a field photo. Small files are sent directly; larger files are temporarily uploaded to S3 for search only (not stored in DB).</p>}
                 </div>
 
                 {/* Shortcut suggestions for tags/species */}
